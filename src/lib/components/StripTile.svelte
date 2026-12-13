@@ -1,7 +1,9 @@
 <script lang="ts">
   import { House, Moon, Sun, Sunrise, Sunset } from '@lucide/svelte';
+  import WeatherIcon from './WeatherIcon.svelte';
   import { PHASE_LABEL } from '../sun';
   import type { TileSky } from '../sky';
+  import { ATTRIBUTION, type ShownWeather } from '../weather';
 
   interface Props {
     name: string;
@@ -13,14 +15,28 @@
     dayPrev?: boolean;
     isHome?: boolean;
     sky: TileSky;
+    /** The weather there at the time shown: its icon replaces the part-of-day icon, temperature beneath. */
+    weather?: ShownWeather | null;
   }
-  let { name, subtitle = '', time, dayTag = null, dayPrev = false, isHome = false, sky }: Props = $props();
+  let {
+    name,
+    subtitle = '',
+    time,
+    dayTag = null,
+    dayPrev = false,
+    isHome = false,
+    sky,
+    weather = null,
+  }: Props = $props();
 
   const ICONS = { night: Moon, dawn: Sunrise, morning: Sun, midday: Sun, afternoon: Sun, evening: Sunset };
   const Icon = $derived(ICONS[sky.phase]);
   const phase = $derived(PHASE_LABEL[sky.phase]);
   // A soft sheen over the slice of sky, so the tile reads as a little glass pane.
   const background = $derived(`linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0) 55%), ${sky.bg}`);
+  const tooltip = $derived(
+    [name, subtitle, weather?.label ?? phase].filter(Boolean).join(' · ') + (weather ? `\n${ATTRIBUTION}` : ''),
+  );
 </script>
 
 <div
@@ -30,9 +46,16 @@
   class:light-ink={sky.inkLight}
   style:background
   style:color={sky.ink}
-  title={[name, subtitle, phase].filter(Boolean).join(' · ')}
+  title={tooltip}
 >
-  <span class="icon" role="img" aria-label={phase}><Icon size={17} strokeWidth={2.1} /></span>
+  {#if weather}
+    <span class="icon wx" role="img" aria-label={weather.label}>
+      <WeatherIcon icon={weather.icon} phase={sky.phase} size={15} />
+      <b class="temp">{weather.temp}</b>
+    </span>
+  {:else}
+    <span class="icon" role="img" aria-label={phase}><Icon size={17} strokeWidth={2.1} /></span>
+  {/if}
   <span class="txt">
     <span class="name">{#if isHome}<House size={10} strokeWidth={2.8} />{/if}{name}</span>
     <span class="time">
@@ -85,6 +108,19 @@
     place-items: center;
     flex: none;
     opacity: 0.92;
+  }
+  /* Weather icon with the temperature tucked underneath, so the tile stays its usual width. */
+  .icon.wx {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.05rem;
+  }
+  .icon.wx .temp {
+    font-size: 0.66rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
   }
   .txt {
     display: flex;

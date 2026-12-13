@@ -5,7 +5,9 @@
   import Segmented from './Segmented.svelte';
   import Toggle from './Toggle.svelte';
   import { exportJson, importJson, isDark, restoreDefaults, settings, ui } from '../store.svelte';
-  import { appVersion, getAutostart, inTauri, openJsonFile, saveJsonFile, setAutostart } from '../platform';
+  import { appVersion, getAutostart, inTauri, openJsonFile, openLink, saveJsonFile, setAutostart } from '../platform';
+  import { ATTRIBUTION_URL } from '../weather';
+  import { weatherStatus } from '../weather.svelte';
   import { applyUpdate, lookForUpdate } from '../updates';
   import { PALETTE_IDS, paletteInfo, paletteSwatch } from '../sky';
   import { sunAt } from '../sun';
@@ -161,6 +163,32 @@
       <Toggle label="Ctrl + Alt + T switches views" hint="Works from any app" bind:checked={settings.hotkey} />
     </section>
 
+    <section>
+      <h3>Weather</h3>
+      <Toggle
+        label="Show the weather"
+        hint="In the strip and beside each place, for whatever time you're looking at"
+        bind:checked={settings.weather}
+      />
+      {#if settings.weather}
+        <div class="field">
+          <span>Temperature</span>
+          <Segmented
+            label="Temperature"
+            bind:value={settings.tempUnit}
+            options={[
+              ['f', '°F'],
+              ['c', '°C'],
+            ]}
+          />
+        </div>
+        {#if weatherStatus.error}
+          <p class="msg error">Couldn't get the latest weather. WorldTime will try again in a few minutes.</p>
+        {/if}
+        <p class="note">Updated about every half hour from Open-Meteo, using each place's city location.</p>
+      {/if}
+    </section>
+
     {#if inTauri}
       <section>
         <h3>Startup</h3>
@@ -229,6 +257,9 @@
   <footer>
     Times come from your computer's built-in time zone rules, so daylight saving is always handled. City list ©
     GeoNames (CC BY 4.0).
+    <a href={ATTRIBUTION_URL} target="_blank" rel="noreferrer" onclick={(e) => openLink(e, ATTRIBUTION_URL)}
+      >Weather data by Open-Meteo.com</a
+    > (CC BY 4.0).
   </footer>
 </aside>
 
@@ -424,6 +455,12 @@
     line-height: 1.5;
     color: var(--faint);
     border-top: 1px solid var(--border);
+  }
+  footer a {
+    color: var(--muted);
+  }
+  footer a:hover {
+    color: var(--accent);
   }
   :global(.spin) {
     animation: spin 900ms linear infinite;

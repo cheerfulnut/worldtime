@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import { HOUR, MINUTE } from './time';
+import {
+  conditionsAt,
+  conditionsOver,
+  coordKey,
+  defaultTempUnit,
+  demoForecast,
+  describeCode,
+  formatTemp,
+  forecastUrl,
+  parseForecasts,
+  sanitizeForecast,
+  showConditions,
+  showSpan,
+  STALE_AFTER,
+  type Forecast,
+} from './weather';
+
+const T0 = Date.UTC(2026, 11, 13, 0, 0); // midnight GMT
+
+/** A response shaped like Open-Meteo's for one place: 6 hours from T0. */
+function sample(extra: Record<string, unknown> = {}) {
+  const s = T0 / 1000;
+  return {
+    latitude: 21.33,
+    longitude: -157.89,
+    current: { time: s + 2 * 3600 + 900, interval: 900, temperature_2m: 21.7, weather_code: 51 },
+    hourly: {
+      time: [0, 1, 2, 3, 4, 5].map((h) => s + h * 3600),
+      temperature_2m: [20, 20.5, 21, 22, 23.4, null],
+      weather_code: [0, 2, 3, 61, 95, 3],
+      precipitation_probability: [0, 5, 10, 60, 80, 20],
+    },
+    ...extra,
+  };
+}
+
+function parsed(at = T0): Forecast {
+  return parseForecasts(sample(), 1, at)[0]!;
+}
+
+describe('units', () => {
+  it('picks Fahrenheit for US locales and Celsius elsewhere', () => {
+    expect(defaultTempUnit('en-US')).toBe('f');
+    expect(defaultTempUnit('en')).toBe('f'); // "en" alone means US English
+    expect(defaultTempUnit('es-US')).toBe('f');
+    expect(defaultTempUnit('en-GB')).toBe('c');
+    expect(defaultTempUnit('ja-JP')).toBe('c');
+    expect(defaultTempUnit('ja')).toBe('c');
+    expect(defaultTempUnit('not a locale!')).toBe('c');
+  });
+
+  it('rounds temperatures and converts to Fahrenheit', () => {
+    expect(formatTemp(21.7, 'c')).toBe('22°');
+    expect(formatTemp(0, 'f')).toBe('32°');
+    expect(formatTemp(-40, 'f')).toBe('-40°');
+    expect(formatTemp(-0.4, 'c')).toBe('0°');
+  });
+});
+
+describe('weather codes', () => {
+  it('describes known codes', () => {
+    expect(describeCode(0)).toMatchObject({ label: 'Clear', icon: 'clear', wet: false });
+    expect(describeCode(63)).toMatchObject({ label: 'Rain', icon: 'rain', wet: true });
+    expect(describeCode(95)).toMatchObject({ icon: 'thunder', wet: true });
+  });
+
+  it('falls back to the nearest code below an unknown one', () => {
+    expect(describeCode(62).label).toBe('Light rain');
+    expect(describeCode(-5).label).toBe('Clear');
+  });
+});
+
+describe('reading Open-Meteo responses', () => {
+  it('asks for every place in one request', () => {
+    const url = new URL(forecastUrl([[21.31, -157.86], [35.69, 139.69]]));
+    expect(url.origin + url.pathname).toBe('https://api.open-meteo.com/v1/forecast');
+    expect(url.searchParams.get('latitude')).toBe('21.31,35.69');
+    expect(url.searchParams.get('longitude')).toBe('-157.86,139.69');
+    expect(url.searchParams.get('timeformat')).toBe('unixtime');
+  });
+
+  it('reads hourly data and current conditions, skipping empty hours', () => {
+    const f = parsed();
+    expect(f.times).toHaveLength(5);
+    expect(f.times[0]).toBe(T0);
+    expect(f.temp).toEqual([20, 20.5, 21, 22, 23.4]);
+    expect(f.pop[3]).toBe(60);
+    expect(f.now).toEqual({ t: T0 + 2 * HOUR + 15 * MINUTE, temp: 21.7, code: 51 });
+  });
+
+  it('reads a list of places in order, with null for unusable ones', () => {
+    const list = parseForecasts([sample(), { nonsense: true }], 2, T0);
+    expect(list[0]?.times).toHaveLength(5);
+    expect(list[1]).toBeNull();
+  });
+
+  it('reports an error response', () => {
+    expect(() => parseForecasts({ error: true, reason: 'Latitude must be in range' }, 1, T0)).toThrow(/Latitude/);
+  });
+
+  it('round-trips through storage and rejects damaged data', () => {
+    const f = parsed();
+    expect(sanitizeForecast(JSON.parse(JSON.stringify(f)))).toEqual(f);
+    expect(sanitizeForecast({ ...f, temp: f.temp.slice(1) })).toBeNull();
+    expect(sanitizeForecast({ ...f, times: ['x', ...f.times.slice(1)] })).toBeNull();
+    expect(sanitizeForecast(null)).toBeNull();
+  });
+
+  it('keys places by coordinates rounded to two decimals', () => {
+    expect(coordKey(21.3069, -157.8583)).toBe('21.31,-157.86');
+  });
+});
+
+describe('the weather at an instant', () => {
+  const f = parsed(T0 + 2 * HOUR);
+  const now = T0 + 2 * HOUR + 20 * MINUTE;
+
+  it('uses the latest report for now', () => {
+    expect(conditionsAt(f, now, now)).toEqual({ temp: 21.7, code: 51, pop: 10, forecast: false });
+  });
+
+  it('uses the nearest forecast hour for other times', () => {
+    expect(conditionsAt(f, T0 + 3 * HOUR + 20 * MINUTE, now)).toMatchObject({ code: 61, temp: 22, forecast: true });
+    expect(conditionsAt(f, T0 + 3 * HOUR + 40 * MINUTE, now)).toMatchObject({ code: 95, forecast: true });
+  });
+
+  it('shows nothing outside the forecast or when the data is too old', () => {
+    expect(conditionsAt(f, T0 - 2 * HOUR, now)).toBeNull();
+    expect(conditionsAt(f, T0 + 9 * HOUR, now)).toBeNull();
+    expect(conditionsAt(f, now, f.at + STALE_AFTER + MINUTE)).toBeNull();
+    expect(conditionsAt(null, now, now)).toBeNull();
+  });
+
+  it('falls back to the forecast when the latest report is old', () => {
+    const later = T0 + 4 * HOUR;
+    expect(conditionsAt(f, later, later)).toMatchObject({ code: 95, forecast: true });
+  });
+});
+
+describe('the weather across a stretch of time', () => {
+  const f = parsed();
+
+  it('gives the most notable conditions and the temperature range', () => {
+    expect(conditionsOver(f, T0 + HOUR, T0 + 3 * HOUR, T0)).toEqual({ code: 61, lo: 20.5, hi: 22, pop: 60 });
+  });
+
+  it('is null outside the forecast', () => {
+    expect(conditionsOver(f, T0 + 10 * HOUR, T0 + 12 * HOUR, T0)).toBeNull();
+  });
+});
+
+describe('wording', () => {
+  it('describes conditions for tooltips', () => {
+    const w = showConditions({ temp: 22.2, code: 61, pop: 40, forecast: true }, 'f');
+    expect(w).toMatchObject({ icon: 'rain', temp: '72°', wet: true, pop: 40 });
+    expect(w.label).toBe('Forecast: Light rain, 72°F · 40% chance of rain or snow');
+  });
+
+  it('leaves out small chances of rain', () => {
+    const w = showConditions({ temp: 30, code: 0, pop: 10, forecast: false }, 'c');
+    expect(w.pop).toBeNull();
+    expect(w.label).toBe('Clear, 30°C');
+  });
+
+  it('gives a range across a stretch of time', () => {
+    expect(showSpan({ code: 63, lo: 17.8, hi: 21.7, pop: 50 }, 'f')).toMatchObject({
+      temp: '64–71°',
+      label: 'Rain at times, 64° to 71°F · 50% chance of rain or snow',
+    });
+    expect(showSpan({ code: 2, lo: 20, hi: 20.2, pop: null }, 'c').temp).toBe('20°');
+  });
+});
+
+describe('demo weather', () => {
+  it('covers two days back to a week ahead, hour by hour', () => {
+    const now = T0 + 5 * HOUR + 17 * MINUTE;
+    const f = demoForecast(35.69, 139.69, now);
+    expect(f.times).toHaveLength(240);
+    expect(f.times[1] - f.times[0]).toBe(HOUR);
+    expect(conditionsAt(f, now - 47 * HOUR, now)).not.toBeNull();
+    expect(conditionsAt(f, now + 7 * 24 * HOUR, now)).not.toBeNull();
+  });
+});

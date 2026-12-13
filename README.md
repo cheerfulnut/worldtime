@@ -38,15 +38,17 @@ WorldTime keeps itself up to date. When a new version is ready, an **Update** bu
 
 **Sort places.** Right-click anywhere in the list, or click ⇅ next to the search box, and choose **Sort west to east** or **Sort east to west**. The list stays sorted as you add places and as clocks change for daylight saving. **Keep my own order** puts your arrangement back. The same choice is under **Places** in Settings, and in the strip's right-click menu.
 
+**Weather.** Each place shows its weather beside the clock: an icon, the temperature, and the chance of rain when it's worth knowing. Point at a later hour and it shows the forecast for then (up to about a week ahead). Select a stretch of time and it shows the temperature range and the wettest weather expected across it. Hover over the weather for a description. Places without a location, such as UTC, show none.
+
 **The strip.** Click **Strip** at the top, or press **Ctrl + Alt + T** from any app.
 
-- Each tile is colored like the sky there right now, shading from a little before to a little after, so you can see dawn or dusk arriving. A small icon names the part of the day: sunrise, sun, sunset or moon.
+- Each tile is colored like the sky there right now, shading from a little before to a little after, so you can see dawn or dusk arriving. A small icon shows the weather, with the temperature underneath. On a clear day it names the part of the day instead: sunrise, sun, sunset or moon.
 - Drag the strip anywhere, including onto another monitor. It remembers where you left it.
-- Scroll over it to peek ahead.
+- Scroll over it to peek ahead. The weather follows, showing the forecast.
 - Double-click it to open the full view again.
 - Right-click it to sort the places or for more options.
 
-**Settings** (⚙): light or dark look, colors, larger text, 12- or 24-hour clock, and whether WorldTime opens when Windows starts (on unless you switch it off).
+**Settings** (⚙): light or dark look, colors, larger text, 12- or 24-hour clock, weather on or off and °F or °C, and whether WorldTime opens when Windows starts (on unless you switch it off).
 
 The colors follow the real sunrise and sunset in each city, and change through the day: morning, midday and afternoon each have their own shade. Pick a color scheme in Settings:
 
@@ -82,13 +84,14 @@ npm run check       # type check
 npm run app:build   # local installer (without update signing)
 ```
 
-`npm run dev` also serves the UI in a normal browser at http://localhost:1420. These URL parameters help with previews: `view=strip`, `theme=dark`, `hour12=1`, `size=large`, `home=UTC`, `now=2026-12-13T03:28:00Z`, `scrub=<ISO time>`, `span=<ISO time>/<ISO time>`, `palette=sky|daylight|sunset|ocean|lavender|vivid|soft|contrast|colorblind|mono`, `order=manual|west|east`, `settings=1`. `view=gallery` shows every color scheme side by side.
+`npm run dev` also serves the UI in a normal browser at http://localhost:1420. These URL parameters help with previews: `view=strip`, `theme=dark`, `hour12=1`, `size=large`, `home=UTC`, `now=2026-12-13T03:28:00Z`, `scrub=<ISO time>`, `span=<ISO time>/<ISO time>`, `palette=sky|daylight|sunset|ocean|lavender|vivid|soft|contrast|colorblind|mono`, `order=manual|west|east`, `settings=1`, `weather=demo|off` (made-up weather for any date, or none), `temp=f|c`. `view=gallery` shows every color scheme side by side.
 
 ### How it fits together
 
 - `src/lib/time.ts`: time-zone math on the browser's built-in IANA database (`Intl`), so daylight saving is handled offline.
 - `src/lib/sun.ts`, `src/lib/sky.ts`: the sun's position, the part of the day, and the color for every hour cell and strip tile, in ten palettes. Colors blend by the sun's height near sunrise and sunset and by how far through the day it is in between, all in OKLab. Lettering is chosen by measured WCAG contrast, and `sky.test.ts` checks every palette against real suns from 66°S to 66°N through the year.
 - `src/lib/catalog.ts`: offline place search over ~12,500 cities and common zone abbreviations.
+- `src/lib/weather.ts`, `src/lib/weather.svelte.ts`: weather from [Open-Meteo](https://open-meteo.com/). One request covers every place (current conditions plus hourly from two days back to a week ahead). The result is kept in `localStorage`, shared by both windows, and refreshed about every 30 minutes, well inside the free tier's limit of 10,000 calls a day. Open-Meteo's free API is for non-commercial use only.
 - `src/lib/store.svelte.ts`: settings, saved per machine and kept in sync between the two windows. Sorting is applied when showing places, so your own order is kept underneath.
 - `src-tauri/src/lib.rs`: the desktop shell (two windows, tray icon, global shortcut, remembered positions, Start with Windows).
 
@@ -105,6 +108,8 @@ GitHub Actions builds the installer, signs the update, and publishes a release. 
 
 The workflow signs updates with a private key held in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep an offline backup of that key. If it is lost, installed copies can't verify new versions and need a one-time manual reinstall.
 
-### City data
+### City and weather data
 
 `src/lib/data/cities.json` is generated by `scripts/build-cities.mjs` from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+
+[Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). The app credits it in the full view's footer, in Settings, in the strip's tooltips and in the strip's right-click menu.

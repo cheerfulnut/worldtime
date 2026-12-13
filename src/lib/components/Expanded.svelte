@@ -38,7 +38,10 @@
     zonedParts,
     type YMD,
   } from '../time';
-  import { copyText, devParams, inTauri, setHotkey } from '../platform';
+  import { copyText, devParams, inTauri, openLink, setHotkey } from '../platform';
+  import { ATTRIBUTION, ATTRIBUTION_URL, conditionsAt, conditionsOver, showConditions, showSpan } from '../weather';
+  import { forecastFor } from '../weather.svelte';
+  import type { Place } from '../places';
   import { startUpdateChecks } from '../updates';
 
   const STEP = 15 * MINUTE;
@@ -305,6 +308,18 @@
     return () => cancelAnimationFrame(frame);
   });
 
+  /** The weather for a place at the instant on show, or across the selected stretch of time. */
+  function weatherFor(place: Place) {
+    if (!settings.weather) return null;
+    const f = forecastFor(place);
+    if (span) {
+      const c = conditionsOver(f, span[0], span[1], clock.now);
+      return c && showSpan(c, settings.tempUnit);
+    }
+    const c = conditionsAt(f, display, clock.now);
+    return c && showConditions(c, settings.tempUnit);
+  }
+
   const escapeMenu = (text: string) => text.replaceAll('&', '&&');
 
   function onContextMenu(e: MouseEvent) {
@@ -404,6 +419,7 @@
   <main
     class="board"
     class:h24={!settings.hour12}
+    class:no-wx={!settings.weather}
     style:--place-w={placeW ? `${placeW}rem` : null}
     oncontextmenu={onContextMenu}
   >
@@ -438,6 +454,7 @@
             {dark}
             palette={settings.palette}
             hour12={settings.hour12}
+            weather={weatherFor(place)}
             lifted={reordering === place.id}
             renameNow={renaming === place.id}
             onrenamestart={() => (renaming = null)}
@@ -478,8 +495,15 @@
   </main>
 
   <footer class="hint">
-    Click an hour to see the time everywhere · Drag across hours to select a stretch of time · Scroll or ← → to
-    fine-tune · Esc goes back to now · Right-click a place for more
+    <span>
+      Click an hour to see the time everywhere · Drag across hours to select a stretch of time · Scroll or ← → to
+      fine-tune · Esc goes back to now · Right-click a place for more
+    </span>
+    {#if settings.weather}
+      <a class="credit" href={ATTRIBUTION_URL} target="_blank" rel="noreferrer" onclick={(e) => openLink(e, ATTRIBUTION_URL)}
+        >{ATTRIBUTION}</a
+      >
+    {/if}
   </footer>
 </div>
 
@@ -599,7 +623,7 @@
   }
 
   .board {
-    --info-w: calc(var(--grip-w) + var(--offset-w) + var(--place-w) + var(--clock-w));
+    --info-w: calc(var(--grip-w) + var(--offset-w) + var(--place-w) + var(--wx-w) + var(--clock-w));
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -612,6 +636,9 @@
   }
   .board.h24 {
     --clock-w: 5.4rem;
+  }
+  .board.no-wx {
+    --wx-w: 0rem;
   }
   .rows {
     position: relative;
@@ -777,9 +804,23 @@
 
   .hint {
     flex: none;
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 1.2rem;
     text-align: center;
     font-size: 0.72rem;
     color: var(--faint);
     padding: 0.55rem 1rem 0.65rem;
+  }
+  .credit {
+    flex: none;
+    color: var(--muted);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .credit:hover {
+    color: var(--accent);
+    text-decoration: underline;
   }
 </style>

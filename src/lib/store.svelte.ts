@@ -5,6 +5,7 @@ import { DEFAULT_PLACES, isPlaceOrder, makePlace, newId, orderPlaces, type Place
 import { MINUTE, isValidZone, offsetMinutes, zoneCityName } from './time';
 import { devParams, emitAppEvent, inTauri, onAppEvent, windowLabel, type Mode } from './platform';
 import { isPaletteId, type PaletteId } from './sky';
+import { defaultTempUnit, type TempUnit } from './weather';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type TextSize = 'normal' | 'large';
@@ -20,6 +21,9 @@ export interface Settings {
   textSize: TextSize;
   stripOnTop: boolean;
   hotkey: boolean;
+  /** Show the weather (from Open-Meteo) in the strip and beside each place. */
+  weather: boolean;
+  tempUnit: TempUnit;
 }
 
 const KEY = 'worldtime.settings.v1';
@@ -67,6 +71,8 @@ export function defaultSettings(): Settings {
     textSize: 'normal',
     stripOnTop: true,
     hotkey: true,
+    weather: true,
+    tempUnit: defaultTempUnit(navigator.language || 'en-US'),
   };
 }
 
@@ -118,6 +124,8 @@ export function sanitizeSettings(raw: unknown): Settings {
     if (o.textSize === 'normal' || o.textSize === 'large') s.textSize = o.textSize;
     if (typeof o.stripOnTop === 'boolean') s.stripOnTop = o.stripOnTop;
     if (typeof o.hotkey === 'boolean') s.hotkey = o.hotkey;
+    if (typeof o.weather === 'boolean') s.weather = o.weather;
+    if (o.tempUnit === 'f' || o.tempUnit === 'c') s.tempUnit = o.tempUnit;
   }
   if (!s.places.some((p) => p.id === s.homeId)) s.homeId = s.places[0]?.id ?? '';
   return s;
@@ -138,6 +146,10 @@ function load(): Settings {
     if (devParams.get('size') === 'large') s.textSize = 'large';
     const order = devParams.get('order');
     if (isPlaceOrder(order)) s.order = order;
+    const temp = devParams.get('temp');
+    if (temp === 'f' || temp === 'c') s.tempUnit = temp;
+    const weather = devParams.get('weather');
+    if (weather) s.weather = weather !== 'off';
     const palette = devParams.get('palette');
     if (isPaletteId(palette)) s.palette = palette;
     const home = devParams.get('home');

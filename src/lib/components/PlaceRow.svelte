@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { Check, GripVertical, House, Pencil, Undo2, X } from '@lucide/svelte';
+  import { Check, Droplet, GripVertical, House, Pencil, Undo2, X } from '@lucide/svelte';
   import Ribbon from './Ribbon.svelte';
+  import WeatherIcon from './WeatherIcon.svelte';
   import type { Place } from '../places';
   import type { PaletteId } from '../sky';
+  import { phaseOf, sunAt } from '../sun';
+  import { placeCoords } from '../ribbon';
+  import { ATTRIBUTION, type ShownWeather } from '../weather';
   import {
     compareYMD,
     formatDate,
@@ -27,6 +31,8 @@
     dark: boolean;
     palette: PaletteId;
     hour12: boolean;
+    /** The weather at the instant shown (or across the selected span); null hides it. */
+    weather: ShownWeather | null;
     lifted: boolean;
     /** Start renaming (asked for from the right-click menu). */
     renameNow?: boolean;
@@ -47,6 +53,7 @@
     dark,
     palette,
     hour12,
+    weather,
     lifted,
     renameNow = false,
     onrenamestart,
@@ -63,6 +70,11 @@
   const time = $derived(formatTime(p, hour12));
   const spanText = $derived(span ? formatSpan(place.tz, span[0], span[1], hour12) : null);
   const abbr = $derived(zoneAbbr(place.tz, display));
+  // Part of the day at the instant shown (the middle of a span), for the weather icon.
+  const phase = $derived.by(() => {
+    const t = span ? (span[0] + span[1]) / 2 : display;
+    return phaseOf(sunAt(t, ...placeCoords(place.tz, place.lat, place.lon, t)));
+  });
   const renamed = $derived(place.name !== place.origName || place.subtitle !== place.origSubtitle);
 
   let editing = $state(false);
@@ -154,6 +166,18 @@
         </div>
       </div>
     {/if}
+
+    <div class="wx" class:scrub={!live} class:spanning={spanText} title={weather ? `${weather.label}\n${ATTRIBUTION}` : undefined}>
+      {#if weather}
+        <div class="wx-main" role="img" aria-label={weather.label}>
+          <WeatherIcon icon={weather.icon} {phase} size={spanText ? 16 : 18} strokeWidth={2} />
+          <span class="wx-temp">{weather.temp}</span>
+        </div>
+        {#if weather.pop != null}
+          <div class="wx-pop"><Droplet size={10} strokeWidth={2.4} />{weather.pop}%</div>
+        {/if}
+      {/if}
+    </div>
 
     <div class="clock" class:scrub={!live} class:spanning={spanText}>
       {#if spanText}
@@ -374,6 +398,53 @@
     display: flex;
     flex-direction: column;
     gap: 0.1rem;
+  }
+
+  /* Weather sits between the name and the clock, with room before the time (which can run wide). */
+  .wx {
+    width: var(--wx-w);
+    flex: none;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-right: 0.7rem;
+    color: var(--muted);
+  }
+  .wx-main {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    height: 1.56rem;
+  }
+  .wx-temp {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .wx.scrub .wx-temp {
+    color: var(--accent);
+  }
+  /* Across a stretch of time: a range, smaller and in plain ink so it doesn't read as part of the times. */
+  .wx.spanning .wx-main {
+    gap: 0.2rem;
+  }
+  .wx.spanning .wx-temp {
+    font-size: 0.84rem;
+    color: var(--text);
+  }
+  .wx-pop {
+    display: flex;
+    align-items: center;
+    gap: 0.12rem;
+    margin-top: 0.1rem;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--prev);
+    font-variant-numeric: tabular-nums;
   }
 
   .clock {

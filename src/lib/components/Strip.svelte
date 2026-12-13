@@ -8,7 +8,9 @@
   import { sunAt } from '../sun';
   import { tileSky } from '../sky';
   import { placeCoords } from '../ribbon';
-  import { devParams, inTauri, quitApp, setMode, win } from '../platform';
+  import { ATTRIBUTION, ATTRIBUTION_URL, conditionsAt, showConditions } from '../weather';
+  import { forecastFor } from '../weather.svelte';
+  import { devParams, inTauri, openUrl, quitApp, setMode, win } from '../platform';
   import { orderItems, popupMenu, separator } from '../menus';
 
   /** Transparent margin around the pill so its shadow isn't clipped by the window edge. */
@@ -27,6 +29,7 @@
     orderedPlaces().map((place) => {
       const p = zonedParts(place.tz, display);
       const [lat, lon] = placeCoords(place.tz, place.lat, place.lon, display);
+      const wx = settings.weather ? conditionsAt(forecastFor(place), display, clock.now) : null;
       return {
         place,
         isHome: place.id === home.id,
@@ -34,6 +37,7 @@
         dayCmp: compareYMD(p, homeParts),
         weekday: WEEKDAYS[p.wd],
         sky: tileSky((t) => sunAt(t, lat, lon), display, dark, settings.palette),
+        weather: wx && showConditions(wx, settings.tempUnit),
       };
     }),
   );
@@ -72,6 +76,9 @@
       await separator(m),
       ...(await orderItems(m)),
       await separator(m),
+      ...(settings.weather
+        ? [await m.MenuItem.new({ text: `${ATTRIBUTION}…`, action: () => void openUrl(ATTRIBUTION_URL) }), await separator(m)]
+        : []),
       await m.MenuItem.new({ text: 'Quit WorldTime', action: () => void quitApp() }),
     ]);
   }
@@ -118,6 +125,7 @@
         dayPrev={c.dayCmp < 0}
         isHome={c.isHome}
         sky={c.sky}
+        weather={c.weather}
       />
     {/each}
     {#if offset !== 0}

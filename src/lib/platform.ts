@@ -87,6 +87,27 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+/** Opens a web page in the default browser. */
+export async function openUrl(url: string): Promise<void> {
+  if (!inTauri) {
+    window.open(url, '_blank', 'noreferrer');
+    return;
+  }
+  try {
+    const opener = await import('@tauri-apps/plugin-opener');
+    await opener.openUrl(url);
+  } catch (err) {
+    console.warn('Could not open link:', err);
+  }
+}
+
+/** Click handler for a link: in the app, open it in the default browser instead of inside WorldTime. */
+export function openLink(e: MouseEvent, url: string): void {
+  if (!inTauri) return; // a plain browser follows the link itself
+  e.preventDefault();
+  void openUrl(url);
+}
+
 export async function appVersion(): Promise<string> {
   if (!inTauri) return 'preview';
   const { getVersion } = await import('@tauri-apps/api/app');
