@@ -3,7 +3,7 @@
 
 import { HOUR, MINUTE, MONTHS, WEEKDAYS, formatHour, offsetMinutes, sameYMD, zonedParts } from './time';
 import { sunAt } from './sun';
-import { isDarkSky, skyColor } from './sky';
+import { gradient, skyColor, type PaletteId } from './sky';
 
 export interface Cell {
   t: number;
@@ -17,6 +17,9 @@ export interface Cell {
   day: number;
   weekday: string;
   bg: string;
+  /** Lettering colour with the best contrast on this cell. */
+  ink: string;
+  /** True for dark cells (white lettering). */
   dark: boolean;
 }
 
@@ -25,6 +28,7 @@ export interface RibbonOptions {
   dark: boolean;
   lat: number | null;
   lon: number | null;
+  palette?: PaletteId;
 }
 
 /** Real coordinates when known; otherwise a point on the equator matching the zone's offset. */
@@ -35,7 +39,7 @@ export function placeCoords(tz: string, lat: number | null, lon: number | null, 
 
 export function buildRibbon(tz: string, t0: number, o: RibbonOptions): Cell[] {
   const [lat, lon] = placeCoords(tz, o.lat, o.lon, t0);
-  const color = (t: number) => skyColor(sunAt(t, lat, lon), o.dark);
+  const color = (t: number) => skyColor(sunAt(t, lat, lon), o.dark, o.palette);
   const cells: Cell[] = [];
   let prev = zonedParts(tz, t0 - HOUR);
   let cStart = color(t0);
@@ -58,8 +62,9 @@ export function buildRibbon(tz: string, t0: number, o: RibbonOptions): Cell[] {
       month: MONTHS[p.m - 1].toUpperCase(),
       day: p.d,
       weekday: WEEKDAYS[p.wd].toUpperCase(),
-      bg: `linear-gradient(to right in oklch, ${cStart.css}, ${cMid.css}, ${cEnd.css})`,
-      dark: isDarkSky(cMid.l, o.dark),
+      bg: gradient([cStart.css, cMid.css, cEnd.css]),
+      ink: cMid.ink,
+      dark: cMid.inkLight,
     });
     prev = p;
     cStart = cEnd;

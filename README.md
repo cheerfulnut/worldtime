@@ -21,27 +21,52 @@ WorldTime keeps itself up to date. When a new version is ready, an **Update** bu
 
 ## Using it
 
-**Look ahead.** Drag across the hours, scroll with the mouse wheel, or use the ← → keys. Every clock follows along. Press **Esc** or click **Now** to return to the present. Pick another day with the tabs at the top.
+**Look ahead.** Point at any hour and every clock follows along. Click to hold that time, then scroll with the mouse wheel or use the ← → keys to fine-tune. Press **Esc** or click **Now** to return to the present. Pick another day with the tabs at the top.
+
+**Plan a call.** Press and drag across the hours to select a stretch of time. Each place shows what that stretch is for them, such as “9:00 – 11:30 am”. Drag either end to adjust it, or use ← → to slide it along. **Copy** puts everyone's times on the clipboard, ready to paste into a message.
+
+![Selecting 2:00 – 4:30 pm UTC shows each place's local times](docs/span.png)
 
 **Add a place.** Type in the box at the top left: a city (“Austin”), a state or country (“Louisiana”, “Japan”) or a time zone (“EST”, “JST”, “UTC”).
 
-**Change a place.** Hover over its row:
+**Change a place.** Right-click it, or hover over its row:
 
 - ✎ renames it (or double-click the name). Handy when two places look alike.
 - ⌂ makes it **home**. Every other row then shows how many hours ahead or behind it is.
 - × removes it.
 - Drag the handle on the far left to reorder.
 
+**Sort places.** Right-click anywhere in the list, or click ⇅ next to the search box, and choose **Sort west to east** or **Sort east to west**. The list stays sorted as you add places and as clocks change for daylight saving. **Keep my own order** puts your arrangement back. The same choice is under **Places** in Settings, and in the strip's right-click menu.
+
 **The strip.** Click **Strip** at the top, or press **Ctrl + Alt + T** from any app.
 
+- Each tile is colored like the sky there right now, shading from a little before to a little after, so you can see dawn or dusk arriving. A small icon names the part of the day: sunrise, sun, sunset or moon.
 - Drag the strip anywhere, including onto another monitor. It remembers where you left it.
 - Scroll over it to peek ahead.
 - Double-click it to open the full view again.
-- Right-click it for more options.
+- Right-click it to sort the places or for more options.
 
-**Settings** (⚙): light or dark look, larger text, 12- or 24-hour clock, and whether WorldTime opens when Windows starts.
+**Settings** (⚙): light or dark look, colors, larger text, 12- or 24-hour clock, and whether WorldTime opens when Windows starts (on unless you switch it off).
 
-The coloured hours follow the real sunrise and sunset in each city: deep blue at night, rose and gold at dawn and dusk, soft cream during the day.
+The colors follow the real sunrise and sunset in each city, and change through the day: morning, midday and afternoon each have their own shade. Pick a color scheme in Settings:
+
+- **Sky** (the default): soft blues at night, rose at dawn and dusk, cream by day.
+- **Daylight**: a blue midday sky and indigo nights.
+- **Sunset**: warm golds and coral, plum nights.
+- **Ocean**: aqua days and deep-sea nights.
+- **Lavender**: blush pinks and lilac.
+- **Vivid**: a bold color for each part of the day.
+
+If colors are hard to tell apart, the **Easier to see** schemes help:
+
+- **Soft**: pale pastels with the least glare.
+- **High contrast**: dark nights and bright days, for low vision. Strip tiles are a single solid color.
+- **Color-blind friendly**: blue, orange and yellow only.
+- **Grayscale**: light and dark only.
+
+![All ten color schemes, each as a day of hours and as strip tiles from dawn to night](docs/schemes.png)
+
+The hour numbers stay readable in every scheme (at least 4.5:1 contrast; 7:1 in High contrast). Strip tiles that shade across sunrise or sunset can dip below that for a few minutes; their lettering then gets a soft outline.
 
 ---
 
@@ -57,22 +82,22 @@ npm run check       # type check
 npm run app:build   # local installer (without update signing)
 ```
 
-`npm run dev` also serves the UI in a normal browser at http://localhost:1420. These URL parameters help with previews: `view=strip`, `theme=dark`, `hour12=1`, `size=large`, `home=UTC`, `now=2026-12-13T03:28:00Z`, `scrub=<ISO time>`, `settings=1`.
+`npm run dev` also serves the UI in a normal browser at http://localhost:1420. These URL parameters help with previews: `view=strip`, `theme=dark`, `hour12=1`, `size=large`, `home=UTC`, `now=2026-12-13T03:28:00Z`, `scrub=<ISO time>`, `span=<ISO time>/<ISO time>`, `palette=sky|daylight|sunset|ocean|lavender|vivid|soft|contrast|colorblind|mono`, `order=manual|west|east`, `settings=1`. `view=gallery` shows every color scheme side by side.
 
 ### How it fits together
 
 - `src/lib/time.ts`: time-zone math on the browser's built-in IANA database (`Intl`), so daylight saving is handled offline.
-- `src/lib/sun.ts`, `src/lib/sky.ts`: the sun's position and the sky colour for every hour cell.
+- `src/lib/sun.ts`, `src/lib/sky.ts`: the sun's position, the part of the day, and the color for every hour cell and strip tile, in ten palettes. Colors blend by the sun's height near sunrise and sunset and by how far through the day it is in between, all in OKLab. Lettering is chosen by measured WCAG contrast, and `sky.test.ts` checks every palette against real suns from 66°S to 66°N through the year.
 - `src/lib/catalog.ts`: offline place search over ~12,500 cities and common zone abbreviations.
-- `src/lib/store.svelte.ts`: settings, saved per machine and kept in sync between the two windows.
-- `src-tauri/src/lib.rs`: the desktop shell (two windows, tray icon, global shortcut, remembered positions).
+- `src/lib/store.svelte.ts`: settings, saved per machine and kept in sync between the two windows. Sorting is applied when showing places, so your own order is kept underneath.
+- `src-tauri/src/lib.rs`: the desktop shell (two windows, tray icon, global shortcut, remembered positions, Start with Windows).
 
 ### Releasing a new version
 
 ```sh
-node scripts/bump-version.mjs 0.2.0
-git commit -am "Release 0.2.0"
-git tag v0.2.0
+node scripts/bump-version.mjs 0.4.0
+git commit -am "Release 0.4.0"
+git tag v0.4.0
 git push origin main --tags
 ```
 

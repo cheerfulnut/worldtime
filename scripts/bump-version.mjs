@@ -11,11 +11,13 @@ if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
 }
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+// Only the top-level "version" line changes, so the files keep their own formatting.
 const editJson = (file) => {
   const path = join(root, file);
-  const data = JSON.parse(readFileSync(path, 'utf8'));
-  data.version = version;
-  writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+  const text = readFileSync(path, 'utf8');
+  const updated = text.replace(/^(\s{2}"version":\s*)"[^"]*"/m, `$1"${version}"`);
+  if (JSON.parse(updated).version !== version) throw new Error(`Could not set the version in ${file}`);
+  writeFileSync(path, updated);
 };
 editJson('package.json');
 editJson('src-tauri/tauri.conf.json');

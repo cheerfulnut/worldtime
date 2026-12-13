@@ -1,6 +1,6 @@
 [package]
 name = "worldtime"
-version = "0.1.0"
+version = "0.4.0"
 description = "World clock with a time-scrubbing timeline"
 edition = "2021"
 
@@ -22,6 +22,10 @@ tauri-plugin-updater = "2"
 tauri-plugin-window-state = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# Already used by the autostart plugin; read directly to see whether a startup entry exists.
+windows-registry = "0.6.1"
 
 [profile.release]
 codegen-units = 1

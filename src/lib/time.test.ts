@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MINUTE,
   addDays,
+  formatDuration,
   formatOffset,
+  formatSpan,
   formatRelative,
   formatTime,
   offsetMinutes,
@@ -95,6 +97,30 @@ describe('formatting', () => {
     expect(formatTime({ h: 0, min: 5 }, true)).toEqual({ main: '12:05', period: 'am' });
     expect(formatTime({ h: 13, min: 0 }, true)).toEqual({ main: '1:00', period: 'pm' });
     expect(formatTime({ h: 9, min: 7 }, false)).toEqual({ main: '09:07', period: '' });
+  });
+
+  it('formats durations', () => {
+    expect(formatDuration(150 * MINUTE)).toBe('2h 30m');
+    expect(formatDuration(45 * MINUTE)).toBe('45m');
+    expect(formatDuration(180 * MINUTE)).toBe('3h');
+  });
+
+  it('formats a selected span in each zone', () => {
+    const a = Date.UTC(2026, 11, 13, 14, 0);
+    const b = Date.UTC(2026, 11, 13, 16, 30);
+    expect(formatSpan('UTC', a, b, true)).toMatchObject({ time: '2:00 – 4:30 pm', date: 'Sun, Dec 13', crossesMidnight: false });
+    expect(formatSpan('UTC', a, b, false).time).toBe('14:00 – 16:30');
+    // The same span runs from Sunday night into Monday in Tokyo.
+    expect(formatSpan('Asia/Tokyo', a, b, true)).toMatchObject({
+      time: '11:00 pm – 1:30 am',
+      date: 'Sun 13 – Mon 14',
+      crossesMidnight: true,
+    });
+    // Ending exactly at midnight stays on the starting day.
+    expect(formatSpan('UTC', Date.UTC(2026, 11, 13, 22), Date.UTC(2026, 11, 14), true)).toMatchObject({
+      time: '10:00 pm – 12:00 am',
+      date: 'Sun, Dec 13',
+    });
   });
 
   it('names zones', () => {

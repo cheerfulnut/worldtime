@@ -2,31 +2,66 @@
   import { Check, GripVertical, House, Pencil, Undo2, X } from '@lucide/svelte';
   import Ribbon from './Ribbon.svelte';
   import type { Place } from '../places';
-  import { compareYMD, formatDate, formatOffset, formatTime, offsetMinutes, zoneAbbr, zonedParts } from '../time';
+  import type { PaletteId } from '../sky';
+  import {
+    compareYMD,
+    formatDate,
+    formatOffset,
+    formatSpan,
+    formatTime,
+    offsetMinutes,
+    zoneAbbr,
+    zonedParts,
+  } from '../time';
 
   interface Props {
     place: Place;
     home: Place;
     isHome: boolean;
     t0: number;
+    /** The instant shown, or the start of the selected span. */
     display: number;
+    /** A selected span [start, end), if any. */
+    span: [number, number] | null;
     live: boolean;
     dark: boolean;
+    palette: PaletteId;
     hour12: boolean;
     lifted: boolean;
+    /** Start renaming (asked for from the right-click menu). */
+    renameNow?: boolean;
+    onrenamestart?: () => void;
     onreorder: (e: PointerEvent, id: string) => void;
     onremove: (id: string) => void;
     onsethome: (id: string) => void;
     onrename: (id: string, name: string, subtitle: string) => void;
   }
-  let { place, home, isHome, t0, display, live, dark, hour12, lifted, onreorder, onremove, onsethome, onrename }: Props =
-    $props();
+  let {
+    place,
+    home,
+    isHome,
+    t0,
+    display,
+    span,
+    live,
+    dark,
+    palette,
+    hour12,
+    lifted,
+    renameNow = false,
+    onrenamestart,
+    onreorder,
+    onremove,
+    onsethome,
+    onrename,
+  }: Props = $props();
 
   const p = $derived(zonedParts(place.tz, display));
   const hp = $derived(zonedParts(home.tz, display));
   const diff = $derived(offsetMinutes(place.tz, display) - offsetMinutes(home.tz, display));
   const dayCmp = $derived(compareYMD(p, hp));
   const time = $derived(formatTime(p, hour12));
+  const spanText = $derived(span ? formatSpan(place.tz, span[0], span[1], hour12) : null);
   const abbr = $derived(zoneAbbr(place.tz, display));
   const renamed = $derived(place.name !== place.origName || place.subtitle !== place.origSubtitle);
 
@@ -63,13 +98,19 @@
     if (next && (e.currentTarget as HTMLElement).contains(next)) return;
     commit();
   }
+  $effect(() => {
+    if (renameNow && !editing) {
+      startEdit();
+      onrenamestart?.();
+    }
+  });
   const focusSelect = (el: HTMLInputElement) => {
     el.focus();
     el.select();
   };
 </script>
 
-<div class="row" class:home={isHome} class:lifted>
+<div class="row" class:home={isHome} class:lifted class:spanning={spanText}>
   <div class="info">
     <button class="grip" title="Drag to reorder" aria-label="Drag to reorder" onpointerdown={(e) => onreorder(e, place.id)}>
       <GripVertical size={15} />
@@ -114,12 +155,21 @@
       </div>
     {/if}
 
-    <div class="clock" class:scrub={!live}>
-      <div class="time">{time.main}{#if time.period}<span class="period">{time.period}</span>{/if}</div>
-      <div class="date" class:prev={dayCmp < 0} class:next={dayCmp > 0}>{formatDate(p)}</div>
+    <div class="clock" class:scrub={!live} class:spanning={spanText}>
+      {#if spanText}
+        <div class="time span-time">
+          {spanText.from.main}{#if spanText.from.period}<span class="period">{spanText.from.period}</span>{/if}<span
+            class="dash">–</span
+          >{spanText.to.main}{#if spanText.to.period}<span class="period">{spanText.to.period}</span>{/if}
+        </div>
+        <div class="date" class:prev={dayCmp < 0} class:next={dayCmp > 0}>{spanText.date}</div>
+      {:else}
+        <div class="time">{time.main}{#if time.period}<span class="period">{time.period}</span>{/if}</div>
+        <div class="date" class:prev={dayCmp < 0} class:next={dayCmp > 0}>{formatDate(p)}</div>
+      {/if}
     </div>
   </div>
-  <Ribbon tz={place.tz} {t0} {hour12} {dark} lat={place.lat} lon={place.lon} />
+  <Ribbon tz={place.tz} {t0} {hour12} {dark} {palette} lat={place.lat} lon={place.lon} />
 </div>
 
 <style>
@@ -166,7 +216,8 @@
     padding-top: 0.45rem;
   }
   .grip {
-    width: 1.5rem;
+    width: var(--grip-w);
+    flex: none;
     align-self: stretch;
     display: grid;
     place-items: center;
@@ -184,8 +235,12 @@
     opacity: 1;
   }
   .offset {
-    width: 3.1rem;
+    width: var(--offset-w);
     flex: none;
+    overflow: hidden;
+    transition:
+      width 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 120ms;
     text-align: center;
     font-size: 0.92rem;
     font-weight: 600;
@@ -196,6 +251,11 @@
   }
   .home .offset {
     color: var(--accent);
+  }
+  /* While a stretch of time is selected, the hours-from-home column makes way for the longer times. */
+  .spanning .offset {
+    width: 0;
+    opacity: 0;
   }
 
   .place {
@@ -317,10 +377,23 @@
   }
 
   .clock {
-    width: 6.6rem;
+    width: var(--clock-w);
     flex: none;
     text-align: right;
-    padding-right: 1.1rem;
+    padding-right: 0.85rem;
+  }
+  .clock.spanning {
+    width: auto;
+  }
+  .time.span-time {
+    font-size: 1.12rem;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .dash {
+    margin: 0 0.18rem;
+    font-weight: 500;
+    color: var(--muted);
   }
   .time {
     font-size: 1.42rem;

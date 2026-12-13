@@ -1,22 +1,31 @@
 <script lang="ts">
   import { buildRibbon } from '../ribbon';
+  import type { PaletteId } from '../sky';
 
   interface Props {
     tz: string;
     t0: number;
     hour12: boolean;
     dark: boolean;
+    palette: PaletteId;
     lat: number | null;
     lon: number | null;
   }
-  let { tz, t0, hour12, dark, lat, lon }: Props = $props();
+  let { tz, t0, hour12, dark, palette, lat, lon }: Props = $props();
 
-  const cells = $derived(buildRibbon(tz, t0, { hour12, dark, lat, lon }));
+  const cells = $derived(buildRibbon(tz, t0, { hour12, dark, palette, lat, lon }));
 </script>
 
 <div class="ribbon">
   {#each cells as c, i (i)}
-    <div class="cell" class:marker={c.marker} class:start={c.segStart} class:end={c.segEnd} class:dark={c.dark}>
+    <div
+      class="cell"
+      class:marker={c.marker}
+      class:start={c.segStart}
+      class:end={c.segEnd}
+      class:dark={c.dark}
+      style:color={c.marker ? null : c.ink}
+    >
       <div class="bg" style:background={c.bg}></div>
       {#if c.marker}
         <span class="weekday">{c.weekday}</span>
@@ -47,11 +56,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: var(--sky-text);
     line-height: 1;
-  }
-  .cell.dark {
-    color: rgba(255, 255, 255, 0.94);
   }
   .bg {
     position: absolute;
@@ -90,9 +95,16 @@
     position: relative;
     font-size: 0.56rem;
     font-weight: 600;
-    opacity: 0.72;
+    opacity: 0.8;
     margin-top: 0.18rem;
     letter-spacing: 0.02em;
+  }
+  /* High contrast: heavier lettering and full-strength minutes. */
+  :global([data-palette='contrast']) .hr {
+    font-weight: 650;
+  }
+  :global([data-palette='contrast']) .sub {
+    opacity: 1;
   }
   .marker {
     color: #fff;
@@ -102,7 +114,7 @@
     position: absolute;
     inset: 0;
     border-radius: inherit;
-    background: linear-gradient(180deg, rgba(14, 16, 48, 0.3), rgba(14, 16, 48, 0.42));
+    background: linear-gradient(180deg, rgba(20, 22, 52, 0.5), rgba(20, 22, 52, 0.6));
   }
   .mon {
     position: relative;

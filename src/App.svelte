@@ -3,14 +3,17 @@
   import Expanded from './lib/components/Expanded.svelte';
   import Strip from './lib/components/Strip.svelte';
   import { isDark, settings, ui } from './lib/store.svelte';
-  import { isStripWindow, onAppEvent, type Mode } from './lib/platform';
+  import { devParams, inTauri, isStripWindow, onAppEvent, type Mode } from './lib/platform';
 
   let entering = $state(false);
+  /** Browser preview of every colour scheme (?view=gallery); never shown in the app. */
+  const gallery = !inTauri && devParams.get('view') === 'gallery';
 
   $effect(() => {
     const root = document.documentElement;
     root.dataset.theme = isDark() ? 'dark' : 'light';
     root.dataset.size = settings.textSize;
+    root.dataset.palette = settings.palette;
     root.dataset.view = isStripWindow ? 'strip' : 'expanded';
   });
 
@@ -38,7 +41,9 @@
 </script>
 
 <div class="shell" class:entering class:strip={isStripWindow}>
-  {#if isStripWindow}
+  {#if gallery}
+    {#await import('./lib/components/Gallery.svelte') then m}<m.default />{/await}
+  {:else if isStripWindow}
     <Strip />
   {:else}
     <Expanded />

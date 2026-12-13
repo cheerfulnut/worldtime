@@ -26,6 +26,33 @@ export const DEFAULT_PLACES: PlaceSeed[] = [
   { name: 'Sydney', subtitle: 'New South Wales, Australia', tz: 'Australia/Sydney', lat: -33.87, lon: 151.21 },
 ];
 
+/** How places are listed: in the order they were arranged, or by where they are on the globe. */
+export type PlaceOrder = 'manual' | 'west' | 'east';
+
+export function isPlaceOrder(v: unknown): v is PlaceOrder {
+  return v === 'manual' || v === 'west' || v === 'east';
+}
+
+/**
+ * Places in display order. "west" puts the earliest clock (furthest west) first: by UTC offset at
+ * instant `t`, then by longitude within a zone. Ties keep the arranged order.
+ */
+export function orderPlaces<P extends Pick<Place, 'lon'>>(
+  places: readonly P[],
+  order: PlaceOrder,
+  offsetOf: (p: P) => number,
+): P[] {
+  if (order === 'manual') return [...places];
+  const dir = order === 'east' ? -1 : 1;
+  return places
+    .map((p, i) => ({ p, i, off: offsetOf(p) }))
+    .sort((a, b) => {
+      const byLon = a.p.lon != null && b.p.lon != null ? a.p.lon - b.p.lon : 0;
+      return dir * (a.off - b.off || byLon) || a.i - b.i;
+    })
+    .map((x) => x.p);
+}
+
 export function newId(): string {
   try {
     return crypto.randomUUID();

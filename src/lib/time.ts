@@ -155,6 +155,44 @@ export function formatRelative(diffMs: number): string {
   return diffMs > 0 ? `in ${s}` : `${s} ago`;
 }
 
+/** "2h 30m", "45m", "3h" */
+export function formatDuration(ms: number): string {
+  const total = Math.round(Math.abs(ms) / MINUTE);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return [h ? `${h}h` : '', m || !h ? `${m}m` : ''].filter(Boolean).join(' ');
+}
+
+export interface SpanText {
+  /** "9:00 – 11:30 am", "11:30 am – 1:00 pm", "09:00 – 11:30" */
+  time: string;
+  /** Start and end times separately, for styled display. */
+  from: { main: string; period: string };
+  to: { main: string; period: string };
+  /** "Sun, Dec 13", or "Sat 12 – Sun 13" when the span crosses midnight there. */
+  date: string;
+  crossesMidnight: boolean;
+}
+
+/** How the span [a, b) reads in one time zone. */
+export function formatSpan(tz: string, a: number, b: number, hour12: boolean): SpanText {
+  const pa = zonedParts(tz, a);
+  const pb = zonedParts(tz, b);
+  const from = formatTime(pa, hour12);
+  const to = formatTime(pb, hour12);
+  if (from.period === to.period) from.period = '';
+  // A span that ends exactly at midnight still belongs to the day it started on.
+  const crossesMidnight = !sameYMD(pa, zonedParts(tz, b - 1));
+  const join = (t: { main: string; period: string }) => (t.period ? `${t.main} ${t.period}` : t.main);
+  return {
+    time: `${join(from)} – ${join(to)}`,
+    from,
+    to,
+    date: crossesMidnight ? `${WEEKDAYS[pa.wd]} ${pa.d} – ${WEEKDAYS[pb.wd]} ${pb.d}` : formatDate(pa),
+    crossesMidnight,
+  };
+}
+
 // --- Zone abbreviations ------------------------------------------------------------------------
 
 // Intl only knows abbreviations for some zones, and which ones depends on the locale.

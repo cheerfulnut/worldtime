@@ -3,11 +3,13 @@
     value: T;
     options: [T, string][];
     label: string;
+    /** Fill the width available, sharing it between the options. */
+    full?: boolean;
   }
-  let { value = $bindable(), options, label }: Props = $props();
+  let { value = $bindable(), options, label, full = false }: Props = $props();
 </script>
 
-<div class="seg" role="radiogroup" aria-label={label}>
+<div class="seg" class:full role="radiogroup" aria-label={label}>
   {#each options as [v, text] (text)}
     <button role="radio" aria-checked={value === v} class:on={value === v} onclick={() => (value = v)}>{text}</button>
   {/each}
@@ -21,6 +23,13 @@
     border-radius: 10px;
     background: var(--hover);
     border: 1px solid var(--border);
+  }
+  .full {
+    display: flex;
+  }
+  .full button {
+    flex: 1;
+    padding-inline: 0.4rem;
   }
   button {
     padding: 0.32rem 0.7rem;

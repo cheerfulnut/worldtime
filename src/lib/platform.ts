@@ -60,14 +60,31 @@ export async function emitAppEvent(name: string, payload: unknown): Promise<void
 
 export async function getAutostart(): Promise<boolean | null> {
   if (!inTauri) return null;
-  const { isEnabled } = await import('@tauri-apps/plugin-autostart');
-  return isEnabled();
+  return invoke<boolean>('get_autostart');
 }
 
+/** Also remembers a deliberate "off", so WorldTime doesn't switch it back on by itself. */
 export async function setAutostart(on: boolean): Promise<void> {
   if (!inTauri) return;
-  const { enable, disable } = await import('@tauri-apps/plugin-autostart');
-  await (on ? enable() : disable());
+  await invoke('set_autostart', { enabled: on });
+}
+
+/** Puts text on the clipboard. Returns false if that wasn't possible. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older path, still supported by WebView2 when the async clipboard is unavailable.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  }
 }
 
 export async function appVersion(): Promise<string> {

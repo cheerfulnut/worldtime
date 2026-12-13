@@ -1,9 +1,10 @@
 // App state shared by both windows. Settings live in localStorage (per machine) and every
 // change is broadcast so the strip and the expanded view always agree.
 
-import { DEFAULT_PLACES, makePlace, newId, type Place, type PlaceSeed } from './places';
+import { DEFAULT_PLACES, isPlaceOrder, makePlace, newId, orderPlaces, type Place, type PlaceOrder, type PlaceSeed } from './places';
 import { MINUTE, isValidZone, offsetMinutes, zoneCityName } from './time';
 import { devParams, emitAppEvent, inTauri, onAppEvent, windowLabel, type Mode } from './platform';
+import { isPaletteId, type PaletteId } from './sky';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type TextSize = 'normal' | 'large';
@@ -11,8 +12,11 @@ export type TextSize = 'normal' | 'large';
 export interface Settings {
   places: Place[];
   homeId: string;
+  /** Show places as arranged, or sorted west to east / east to west (arranged order is kept). */
+  order: PlaceOrder;
   hour12: boolean;
   theme: Theme;
+  palette: PaletteId;
   textSize: TextSize;
   stripOnTop: boolean;
   hotkey: boolean;
@@ -56,8 +60,10 @@ export function defaultSettings(): Settings {
   return {
     places,
     homeId: home.id,
+    order: 'manual',
     hour12: systemHour12(),
     theme: 'system',
+    palette: 'sky',
     textSize: 'normal',
     stripOnTop: true,
     hotkey: true,
@@ -105,8 +111,10 @@ export function sanitizeSettings(raw: unknown): Settings {
     const o = raw as Record<string, unknown>;
     if (Array.isArray(o.places)) s.places = sanitizePlaces(o.places);
     if (typeof o.homeId === 'string') s.homeId = o.homeId;
+    if (isPlaceOrder(o.order)) s.order = o.order;
     if (typeof o.hour12 === 'boolean') s.hour12 = o.hour12;
     if (o.theme === 'system' || o.theme === 'light' || o.theme === 'dark') s.theme = o.theme;
+    if (isPaletteId(o.palette)) s.palette = o.palette;
     if (o.textSize === 'normal' || o.textSize === 'large') s.textSize = o.textSize;
     if (typeof o.stripOnTop === 'boolean') s.stripOnTop = o.stripOnTop;
     if (typeof o.hotkey === 'boolean') s.hotkey = o.hotkey;
@@ -128,6 +136,10 @@ function load(): Settings {
     if (theme === 'light' || theme === 'dark') s.theme = theme;
     if (devParams.has('hour12')) s.hour12 = devParams.get('hour12') === '1';
     if (devParams.get('size') === 'large') s.textSize = 'large';
+    const order = devParams.get('order');
+    if (isPlaceOrder(order)) s.order = order;
+    const palette = devParams.get('palette');
+    if (isPaletteId(palette)) s.palette = palette;
     const home = devParams.get('home');
     const match = home && s.places.find((p) => p.name.toLowerCase() === home.toLowerCase());
     if (match) s.homeId = match.id;
@@ -231,11 +243,18 @@ export function movePlace(id: string, toIndex: number): void {
   settings.places.splice(toIndex, 0, item);
 }
 
-/** West to east, by current UTC offset. */
-export function sortByOffset(): void {
-  const t = Date.now();
-  const sorted = [...settings.places].sort((a, b) => offsetMinutes(a.tz, t) - offsetMinutes(b.tz, t));
-  settings.places.splice(0, settings.places.length, ...sorted);
+/** Places in the order they are shown (sorted by where they are, if that's switched on). */
+export function orderedPlaces(): Place[] {
+  const t = clock.now;
+  return orderPlaces(settings.places, settings.order, (p) => offsetMinutes(p.tz, t));
+}
+
+/** Makes the order on show the arranged order, and stops sorting (so it can be rearranged by hand). */
+export function keepShownOrder(): void {
+  if (settings.order === 'manual') return;
+  const shown = orderedPlaces();
+  settings.places.splice(0, settings.places.length, ...shown);
+  settings.order = 'manual';
 }
 
 export function exportJson(): string {

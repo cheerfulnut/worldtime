@@ -1,14 +1,21 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
-  import { ArrowUpDown, Download, RefreshCw, RotateCcw, Upload, X } from '@lucide/svelte';
+  import { Download, RefreshCw, RotateCcw, Upload, X } from '@lucide/svelte';
   import Segmented from './Segmented.svelte';
   import Toggle from './Toggle.svelte';
-  import { exportJson, importJson, restoreDefaults, settings, sortByOffset, ui } from '../store.svelte';
+  import { exportJson, importJson, isDark, restoreDefaults, settings, ui } from '../store.svelte';
   import { appVersion, getAutostart, inTauri, openJsonFile, saveJsonFile, setAutostart } from '../platform';
   import { applyUpdate, lookForUpdate } from '../updates';
+  import { PALETTE_IDS, paletteInfo, paletteSwatch } from '../sky';
+  import { sunAt } from '../sun';
 
   let { onclose }: { onclose: () => void } = $props();
+
+  // A sample day (mid-latitudes, equinox) to preview each colour scheme.
+  const palettes = $derived(
+    PALETTE_IDS.map((id) => ({ ...paletteInfo(id), swatch: paletteSwatch(id, isDark(), (t) => sunAt(t, 38, 0)) })),
+  );
 
   let autostart = $state(false);
   let version = $state('');
@@ -100,6 +107,30 @@
           ]}
         />
       </div>
+      <div class="field stacked">
+        <span id="colors-label">Colors</span>
+        <div role="radiogroup" aria-labelledby="colors-label">
+          {#each [['theme', ''], ['access', 'Easier to see']] as [group, heading] (group)}
+            {#if heading}<div class="group-label">{heading}</div>{/if}
+            <div class="palettes">
+              {#each palettes.filter((p) => p.group === group) as p (p.id)}
+                <button
+                  class="palette"
+                  class:on={settings.palette === p.id}
+                  role="radio"
+                  aria-checked={settings.palette === p.id}
+                  title={p.hint}
+                  onclick={() => (settings.palette = p.id)}
+                >
+                  <span class="swatch" style:background={p.swatch}></span>
+                  <span class="pname">{p.label}</span>
+                  <span class="phint">{p.hint}</span>
+                </button>
+              {/each}
+            </div>
+          {/each}
+        </div>
+      </div>
       <div class="field">
         <span>Text size</span>
         <Segmented
@@ -133,14 +164,36 @@
     {#if inTauri}
       <section>
         <h3>Startup</h3>
-        <Toggle label="Open WorldTime when Windows starts" bind:checked={autostart} onchange={changeAutostart} />
+        <Toggle
+          label="Open WorldTime when Windows starts"
+          hint="Opens in whichever view you used last"
+          bind:checked={autostart}
+          onchange={changeAutostart}
+        />
       </section>
     {/if}
 
     <section>
       <h3>Places</h3>
+      <div class="field stacked">
+        <span>Order</span>
+        <Segmented
+          label="Order of places"
+          full
+          bind:value={settings.order}
+          options={[
+            ['manual', 'My own order'],
+            ['west', 'West to east'],
+            ['east', 'East to west'],
+          ]}
+        />
+        <span class="hint">
+          {settings.order === 'manual'
+            ? 'Drag a place by its left edge to move it.'
+            : 'New places fall into line by themselves. Moving one by hand switches back to your own order.'}
+        </span>
+      </div>
       <div class="buttons">
-        <button class="btn" onclick={sortByOffset}><ArrowUpDown size={14} /> Sort west to east</button>
         {#if inTauri}
           <button class="btn" onclick={doExport}><Download size={14} /> Save list…</button>
           <button class="btn" onclick={doImport}><Upload size={14} /> Load list…</button>
@@ -251,6 +304,68 @@
     gap: 1rem;
     padding: 0.4rem 0;
     font-size: 0.86rem;
+  }
+  .field.stacked {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.45rem;
+  }
+  .hint {
+    font-size: 0.74rem;
+    line-height: 1.4;
+    color: var(--muted);
+  }
+  .group-label {
+    margin: 0.7rem 0 0.35rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .palettes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.4rem;
+  }
+  .palette {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.15rem;
+    padding: 0.4rem 0.45rem 0.45rem;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--input);
+    text-align: left;
+    min-width: 0;
+    transition:
+      border-color 120ms,
+      box-shadow 120ms;
+  }
+  .palette:hover {
+    border-color: var(--border-strong);
+  }
+  .palette.on {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .swatch {
+    height: 1.35rem;
+    margin-bottom: 0.25rem;
+    border-radius: 6px;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  }
+  .pname {
+    font-size: 0.82rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .palette.on .pname {
+    color: var(--accent);
+  }
+  .phint {
+    font-size: 0.68rem;
+    line-height: 1.3;
+    color: var(--muted);
   }
   .buttons {
     display: flex;

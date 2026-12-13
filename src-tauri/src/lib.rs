@@ -9,6 +9,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
 };
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
@@ -95,6 +96,66 @@ fn apply_mode(app: &AppHandle, mode: &str, save_windows: bool) {
     if save_windows {
         let _ = app.save_window_state(window_flags());
     }
+}
+
+// --- Start with Windows ----------------------------------------------------------------------------
+//
+// On by default. If someone switches it off in WorldTime's Settings, a marker file remembers
+// that and WorldTime leaves it off. Otherwise, whenever Windows has no startup entry at all
+// (first run, or after the uninstaller removed it during a reinstall) it is added again.
+// An entry that exists but was switched off in Task Manager is left exactly as it is.
+
+fn autostart_off_marker(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_config_dir().ok().map(|d| d.join("autostart-off"))
+}
+
+/// Whether Windows has a startup entry for WorldTime, enabled or not.
+#[cfg(windows)]
+fn has_startup_entry(app: &AppHandle) -> bool {
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    let name = &app.package_info().name;
+    [windows_registry::CURRENT_USER, windows_registry::LOCAL_MACHINE]
+        .iter()
+        .any(|root| root.open(RUN).and_then(|k| k.get_string(name)).is_ok())
+}
+
+#[cfg(not(windows))]
+fn has_startup_entry(app: &AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+fn apply_default_autostart(app: &AppHandle) {
+    // Development builds would register a throwaway exe.
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let switched_off = autostart_off_marker(app).is_some_and(|p| p.exists());
+    if !switched_off && !has_startup_entry(app) {
+        let _ = app.autolaunch().enable();
+    }
+}
+
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let manager = app.autolaunch();
+    let changed = if enabled { manager.enable() } else { manager.disable() };
+    changed.map_err(|e| e.to_string())?;
+    if let Some(marker) = autostart_off_marker(&app) {
+        if enabled {
+            let _ = std::fs::remove_file(&marker);
+        } else {
+            if let Some(dir) = marker.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&marker, "Start with Windows was switched off in WorldTime's Settings.\n");
+        }
+    }
+    Ok(())
 }
 
 fn toggle_mode(app: &AppHandle) {
@@ -224,6 +285,8 @@ pub fn run() {
             get_mode,
             set_hotkey,
             quit,
+            get_autostart,
+            set_autostart,
             write_text_file,
             read_text_file
         ])
@@ -236,6 +299,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             build_tray(handle)?;
+            apply_default_autostart(handle);
             let mode = saved_mode(handle);
             apply_mode(handle, &mode, false);
             Ok(())
