@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MINUTE,
+  addDays,
+  formatOffset,
+  formatRelative,
+  formatTime,
+  offsetMinutes,
+  zoneAbbr,
+  zonedMidnight,
+  zonedParts,
+} from './time';
+import { buildRibbon } from './ribbon';
+import { sunAt } from './sun';
+
+// The moment in the reference screenshot: Sun 13 Dec 2026, 03:28 UTC.
+const T = Date.UTC(2026, 11, 13, 3, 28);
+const SUMMER = Date.UTC(2026, 6, 1);
+
+describe('offsets', () => {
+  it('handles whole, half and three-quarter hour zones', () => {
+    expect(offsetMinutes('Asia/Tokyo', T)).toBe(540);
+    expect(offsetMinutes('Asia/Kolkata', T)).toBe(330);
+    expect(offsetMinutes('Asia/Kathmandu', T)).toBe(345);
+    expect(offsetMinutes('Pacific/Honolulu', T)).toBe(-600);
+    expect(offsetMinutes('UTC', T)).toBe(0);
+  });
+
+  it('follows daylight saving in both hemispheres', () => {
+    expect(offsetMinutes('America/Chicago', T)).toBe(-360);
+    expect(offsetMinutes('America/Chicago', SUMMER)).toBe(-300);
+    expect(offsetMinutes('Australia/Sydney', T)).toBe(660);
+    expect(offsetMinutes('Australia/Sydney', SUMMER)).toBe(600);
+    expect(offsetMinutes('Pacific/Honolulu', SUMMER)).toBe(-600);
+  });
+
+  it('switches exactly at the US spring-forward instant', () => {
+    const t = Date.UTC(2026, 2, 8, 8, 0); // 2am CST, Mar 8 2026
+    expect(offsetMinutes('America/Chicago', t - MINUTE)).toBe(-360);
+    expect(offsetMinutes('America/Chicago', t)).toBe(-300);
+  });
+});
+
+describe('zonedParts', () => {
+  it('matches the reference screenshot', () => {
+    expect(zonedParts('Asia/Tokyo', T)).toMatchObject({ y: 2026, m: 12, d: 13, h: 12, min: 28, wd: 0 });
+    expect(zonedParts('America/Los_Angeles', T)).toMatchObject({ d: 12, h: 19, min: 28, wd: 6 });
+    expect(zonedParts('Asia/Kolkata', T)).toMatchObject({ h: 8, min: 58 });
+    expect(zonedParts('Australia/Sydney', T)).toMatchObject({ d: 13, h: 14, min: 28 });
+  });
+
+  it('crosses the date line correctly', () => {
+    // Honolulu is still on Saturday when Tokyo is on Sunday.
+    expect(zonedParts('Pacific/Honolulu', T)).toMatchObject({ d: 12, h: 17, wd: 6 });
+  });
+
+  it('reports midnight as hour 0', () => {
+    expect(zonedParts('UTC', Date.UTC(2026, 0, 1)).h).toBe(0);
+  });
+});
+
+describe('zonedMidnight', () => {
+  it('finds local midnight', () => {
+    expect(zonedMidnight('Asia/Tokyo', { y: 2026, m: 12, d: 13 })).toBe(Date.UTC(2026, 11, 12, 15));
+    expect(zonedMidnight('America/Chicago', { y: 2026, m: 12, d: 13 })).toBe(Date.UTC(2026, 11, 13, 6));
+  });
+
+  it('works on daylight-saving change days', () => {
+    expect(zonedMidnight('America/Chicago', { y: 2026, m: 3, d: 8 })).toBe(Date.UTC(2026, 2, 8, 6));
+    expect(zonedMidnight('America/Chicago', { y: 2026, m: 11, d: 1 })).toBe(Date.UTC(2026, 10, 1, 5));
+  });
+
+  it('adds days across month and year ends', () => {
+    expect(addDays({ y: 2026, m: 12, d: 31 }, 1)).toEqual({ y: 2027, m: 1, d: 1 });
+    expect(addDays({ y: 2026, m: 3, d: 1 }, -1)).toEqual({ y: 2026, m: 2, d: 28 });
+  });
+});
+
+describe('formatting', () => {
+  it('formats offsets', () => {
+    expect(formatOffset(540)).toBe('+9');
+    expect(formatOffset(-300)).toBe('−5');
+    expect(formatOffset(330)).toBe('+5:30');
+    expect(formatOffset(0)).toBe('±0');
+  });
+
+  it('formats relative times', () => {
+    expect(formatRelative(0)).toBe('now');
+    expect(formatRelative(5.5 * 60 * MINUTE)).toBe('in 5h 30m');
+    expect(formatRelative(-2 * 60 * MINUTE)).toBe('2h ago');
+    expect(formatRelative(27 * 60 * MINUTE)).toBe('in 1d 3h');
+  });
+
+  it('formats 12 and 24 hour clocks', () => {
+    expect(formatTime({ h: 0, min: 5 }, true)).toEqual({ main: '12:05', period: 'am' });
+    expect(formatTime({ h: 13, min: 0 }, true)).toEqual({ main: '1:00', period: 'pm' });
+    expect(formatTime({ h: 9, min: 7 }, false)).toEqual({ main: '09:07', period: '' });
+  });
+
+  it('names zones', () => {
+    expect(zoneAbbr('America/Chicago', T)).toBe('CST');
+    expect(zoneAbbr('America/Chicago', SUMMER)).toBe('CDT');
+    expect(zoneAbbr('Pacific/Honolulu', T)).toBe('HST');
+    expect(zoneAbbr('Asia/Tokyo', T)).toBe('JST');
+    expect(zoneAbbr('Asia/Singapore', T)).toBe('SGT');
+    expect(zoneAbbr('Australia/Sydney', T)).toBe('AEDT');
+    expect(zoneAbbr('Asia/Kolkata', T)).toBe('IST');
+    expect(zoneAbbr('Europe/London', SUMMER)).toBe('BST');
+    expect(zoneAbbr('UTC', T)).toBe('UTC');
+  });
+});
+
+describe('ribbon', () => {
+  const t0 = Date.UTC(2026, 11, 13);
+  const opts = { hour12: false, dark: false, lat: null, lon: null };
+
+  it('starts the home row with a date marker', () => {
+    const cells = buildRibbon('UTC', t0, opts);
+    expect(cells).toHaveLength(24);
+    expect(cells[0]).toMatchObject({ marker: true, day: 13, weekday: 'SUN', month: 'DEC' });
+    expect(cells.filter((c) => c.marker)).toHaveLength(1);
+    expect(cells[5].label).toBe('5');
+    expect(cells[23].segEnd).toBe(true);
+  });
+
+  it('shows minutes for half-hour zones and starts the new day mid-row', () => {
+    const cells = buildRibbon('Asia/Kolkata', t0, opts);
+    expect(cells[0]).toMatchObject({ label: '5', sub: '30' });
+    const m = cells.findIndex((c) => c.marker);
+    expect(m).toBe(19); // 19:00 UTC = 00:30 on the 14th in India
+    expect(cells[m]).toMatchObject({ day: 14, weekday: 'MON', segStart: true });
+    expect(cells[m - 1].segEnd).toBe(true);
+  });
+
+  it('uses 12-hour labels when asked', () => {
+    const cells = buildRibbon('UTC', t0, { ...opts, hour12: true });
+    expect(cells[12]).toMatchObject({ label: '12', sub: 'pm' });
+    expect(cells[13].label).toBe('1');
+  });
+
+  it('paints night darker than day', () => {
+    const cells = buildRibbon('Asia/Tokyo', t0, { ...opts, lat: 35.69, lon: 139.69 });
+    // t0 is 9am in Tokyo; cell 15 is midnight there.
+    expect(cells[3].dark).toBe(false);
+    expect(cells[15].dark).toBe(true);
+  });
+});
+
+describe('sun', () => {
+  it('is high at noon and far below at midnight in Tokyo', () => {
+    expect(sunAt(Date.UTC(2026, 11, 13, 2, 45), 35.69, 139.69).elev).toBeGreaterThan(25);
+    expect(sunAt(Date.UTC(2026, 11, 13, 15, 0), 35.69, 139.69).elev).toBeLessThan(-40);
+  });
+
+  it('rises around 5:40am in Sydney in mid-December', () => {
+    const before = sunAt(Date.UTC(2026, 11, 12, 18, 25), -33.87, 151.21);
+    const after = sunAt(Date.UTC(2026, 11, 12, 18, 55), -33.87, 151.21);
+    expect(before.elev).toBeLessThan(0);
+    expect(after.elev).toBeGreaterThan(0);
+    expect(after.rising).toBe(true);
+  });
+});

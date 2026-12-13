@@ -1,0 +1,59 @@
+name: Release
+
+# Push a tag like v0.2.0 to build, sign and publish a new version.
+# Installed copies of WorldTime see it within a few hours and offer a one-click update.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Build, sign and publish
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: WorldTime ${{ github.ref_name }}
+          releaseBody: |
+            **New here?** Download **WorldTime-Setup.exe** below and open it.
+
+            **Already have WorldTime?** It updates itself. Look for the Update button at the top of the window.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true
+
+      - name: Attach the installer under a permanent name
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          if (-not $exe) { throw 'Installer not found' }
+          Copy-Item $exe.FullName WorldTime-Setup.exe
+          gh release upload "${{ github.ref_name }}" WorldTime-Setup.exe --clobber

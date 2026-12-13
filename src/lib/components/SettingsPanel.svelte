@@ -1,0 +1,321 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { fade, fly } from 'svelte/transition';
+  import { ArrowUpDown, Download, RefreshCw, RotateCcw, Upload, X } from '@lucide/svelte';
+  import Segmented from './Segmented.svelte';
+  import Toggle from './Toggle.svelte';
+  import { exportJson, importJson, restoreDefaults, settings, sortByOffset, ui } from '../store.svelte';
+  import { appVersion, getAutostart, inTauri, openJsonFile, saveJsonFile, setAutostart } from '../platform';
+  import { applyUpdate, lookForUpdate } from '../updates';
+
+  let { onclose }: { onclose: () => void } = $props();
+
+  let autostart = $state(false);
+  let version = $state('');
+  let checking = $state(false);
+  let updateMsg = $state('');
+  let placesMsg = $state('');
+  let confirmReset = $state(false);
+
+  onMount(async () => {
+    version = await appVersion();
+    try {
+      autostart = (await getAutostart()) ?? false;
+    } catch {
+      autostart = false;
+    }
+  });
+
+  async function changeAutostart(on: boolean) {
+    try {
+      await setAutostart(on);
+    } catch (e) {
+      autostart = !on;
+      console.warn(e);
+    }
+  }
+
+  async function check() {
+    checking = true;
+    updateMsg = '';
+    const r = await lookForUpdate();
+    checking = false;
+    updateMsg = {
+      none: 'You have the latest version.',
+      available: `Version ${ui.updateVersion} is ready to install.`,
+      error: "Couldn't reach GitHub. Please try again later.",
+      unsupported: 'Updates are checked in the installed app.',
+    }[r];
+  }
+
+  async function doExport() {
+    try {
+      if (await saveJsonFile('worldtime-places.json', exportJson())) placesMsg = 'Place list saved.';
+    } catch (e) {
+      placesMsg = `Couldn't save: ${e}`;
+    }
+  }
+
+  async function doImport() {
+    try {
+      const text = await openJsonFile();
+      if (text == null) return;
+      placesMsg = `Loaded ${importJson(text)} places.`;
+    } catch (e) {
+      placesMsg = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function doReset() {
+    if (!confirmReset) {
+      confirmReset = true;
+      setTimeout(() => (confirmReset = false), 4000);
+      return;
+    }
+    restoreDefaults();
+    confirmReset = false;
+    placesMsg = 'Default places restored.';
+  }
+</script>
+
+<div class="scrim" role="presentation" onclick={onclose} transition:fade={{ duration: 160 }}></div>
+<aside class="drawer" transition:fly={{ x: 360, duration: 260, opacity: 1 }} aria-label="Settings">
+  <header>
+    <h2>Settings</h2>
+    <button class="close" title="Close (Esc)" onclick={onclose}><X size={18} /></button>
+  </header>
+
+  <div class="body">
+    <section>
+      <h3>Appearance</h3>
+      <div class="field">
+        <span>Theme</span>
+        <Segmented
+          label="Theme"
+          bind:value={settings.theme}
+          options={[
+            ['system', 'Match Windows'],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+          ]}
+        />
+      </div>
+      <div class="field">
+        <span>Text size</span>
+        <Segmented
+          label="Text size"
+          bind:value={settings.textSize}
+          options={[
+            ['normal', 'Normal'],
+            ['large', 'Large'],
+          ]}
+        />
+      </div>
+      <div class="field">
+        <span>Clock</span>
+        <Segmented
+          label="Clock"
+          bind:value={settings.hour12}
+          options={[
+            [true, '12-hour'],
+            [false, '24-hour'],
+          ]}
+        />
+      </div>
+    </section>
+
+    <section>
+      <h3>Strip</h3>
+      <Toggle label="Keep the strip above other windows" bind:checked={settings.stripOnTop} />
+      <Toggle label="Ctrl + Alt + T switches views" hint="Works from any app" bind:checked={settings.hotkey} />
+    </section>
+
+    {#if inTauri}
+      <section>
+        <h3>Startup</h3>
+        <Toggle label="Open WorldTime when Windows starts" bind:checked={autostart} onchange={changeAutostart} />
+      </section>
+    {/if}
+
+    <section>
+      <h3>Places</h3>
+      <div class="buttons">
+        <button class="btn" onclick={sortByOffset}><ArrowUpDown size={14} /> Sort west to east</button>
+        {#if inTauri}
+          <button class="btn" onclick={doExport}><Download size={14} /> Save list…</button>
+          <button class="btn" onclick={doImport}><Upload size={14} /> Load list…</button>
+        {/if}
+        <button class="btn" class:warn={confirmReset} onclick={doReset}>
+          <RotateCcw size={14} />
+          {confirmReset ? 'Click again to confirm' : 'Restore default places'}
+        </button>
+      </div>
+      {#if placesMsg}<p class="msg">{placesMsg}</p>{/if}
+    </section>
+
+    <section>
+      <h3>Updates</h3>
+      <div class="field">
+        <span>Version {version}</span>
+        {#if ui.updateVersion}
+          <button class="btn primary" onclick={applyUpdate} disabled={ui.updating}>
+            {ui.updating ? 'Updating…' : `Install ${ui.updateVersion}`}
+          </button>
+        {:else}
+          <button class="btn" onclick={check} disabled={checking}>
+            <RefreshCw size={14} class={checking ? 'spin' : ''} /> Check now
+          </button>
+        {/if}
+      </div>
+      {#if updateMsg}<p class="msg">{updateMsg}</p>{/if}
+      {#if ui.updateError}<p class="msg error">{ui.updateError}</p>{/if}
+      <p class="note">WorldTime checks for new versions on its own and shows an Update button when one is ready.</p>
+    </section>
+  </div>
+
+  <footer>
+    Times come from your computer's built-in time zone rules, so daylight saving is always handled. City list ©
+    GeoNames (CC BY 4.0).
+  </footer>
+</aside>
+
+<style>
+  .scrim {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 12, 24, 0.22);
+    z-index: 80;
+  }
+  .drawer {
+    position: fixed;
+    top: 0.6rem;
+    right: 0.6rem;
+    bottom: 0.6rem;
+    width: 23rem;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    background: var(--panel-solid);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-pop);
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1rem 0.5rem 1.3rem;
+  }
+  h2 {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 650;
+  }
+  .close {
+    width: 2rem;
+    height: 2rem;
+    display: grid;
+    place-items: center;
+    border-radius: 8px;
+    color: var(--muted);
+  }
+  .close:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 1.3rem;
+  }
+  section {
+    padding: 0.8rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  section:last-child {
+    border-bottom: 0;
+  }
+  h3 {
+    margin: 0 0 0.4rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.4rem 0;
+    font-size: 0.86rem;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.3rem 0;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.42rem 0.75rem;
+    border-radius: 9px;
+    font-size: 0.8rem;
+    font-weight: 550;
+    border: 1px solid var(--border-strong);
+    background: var(--input);
+    transition:
+      border-color 120ms,
+      color 120ms;
+  }
+  .btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+  .btn.primary {
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: transparent;
+  }
+  .btn.warn {
+    border-color: var(--danger);
+    color: var(--danger);
+  }
+  .msg {
+    margin: 0.4rem 0 0;
+    font-size: 0.78rem;
+    color: var(--accent);
+  }
+  .msg.error {
+    color: var(--danger);
+  }
+  .note {
+    margin: 0.4rem 0 0;
+    font-size: 0.74rem;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  footer {
+    padding: 0.9rem 1.3rem 1.1rem;
+    font-size: 0.7rem;
+    line-height: 1.5;
+    color: var(--faint);
+    border-top: 1px solid var(--border);
+  }
+  :global(.spin) {
+    animation: spin 900ms linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+</style>

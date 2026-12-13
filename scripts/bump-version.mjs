@@ -1,0 +1,32 @@
+// Sets the app version everywhere it is recorded.
+// Usage: node scripts/bump-version.mjs 0.2.0
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const version = process.argv[2];
+if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
+  console.error('usage: node scripts/bump-version.mjs <major.minor.patch>');
+  process.exit(1);
+}
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const editJson = (file) => {
+  const path = join(root, file);
+  const data = JSON.parse(readFileSync(path, 'utf8'));
+  data.version = version;
+  writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+};
+editJson('package.json');
+editJson('src-tauri/tauri.conf.json');
+
+const lockPath = join(root, 'package-lock.json');
+const lock = JSON.parse(readFileSync(lockPath, 'utf8'));
+lock.version = version;
+if (lock.packages?.['']) lock.packages[''].version = version;
+writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
+
+const cargo = join(root, 'src-tauri', 'Cargo.toml');
+writeFileSync(cargo, readFileSync(cargo, 'utf8').replace(/^version = ".*"$/m, `version = "${version}"`));
+
+console.log(`Version set to ${version}. Commit, then: git tag v${version} && git push origin main --tags`);
