@@ -17,7 +17,7 @@ It folds down to a slim strip you can park anywhere, on any monitor:
    - If Windows says **“Windows protected your PC”**, click **More info**, then **Run anyway**. This appears because WorldTime is a small personal app, not one from a big software company.
 3. WorldTime opens. You're done.
 
-WorldTime keeps itself up to date. When a new version is ready, an **Update** button appears at the top of the window. Click it and WorldTime restarts with the new version. Your places and settings are kept.
+WorldTime keeps itself up to date. When a new version is ready, an **Update** button appears at the top of the window, and on the strip. Click it and WorldTime restarts with the new version. Your places and settings are kept.
 
 ## Using it
 
@@ -44,7 +44,7 @@ WorldTime keeps itself up to date. When a new version is ready, an **Update** bu
 
 - Each tile is colored like the sky there right now, shading from a little before to a little after, so you can see dawn or dusk arriving. A small icon shows the weather, with the temperature underneath. On a clear day it names the part of the day instead: sunrise, sun, sunset or moon.
 - Drag the strip anywhere, including onto another monitor. It remembers where you left it.
-- Scroll over it to peek ahead. The weather follows, showing the forecast.
+- Scroll over it to peek up to a week ahead or back. The weather follows, showing the forecast.
 - Double-click it to open the full view again.
 - Right-click it to sort the places or for more options.
 
@@ -93,7 +93,8 @@ npm run app:build   # local installer (without update signing)
 - `src/lib/catalog.ts`: offline place search over ~12,500 cities and common zone abbreviations.
 - `src/lib/weather.ts`, `src/lib/weather.svelte.ts`: weather from [Open-Meteo](https://open-meteo.com/). One request covers every place (current conditions plus hourly from two days back to a week ahead). The result is kept in `localStorage`, shared by both windows, and refreshed about every 30 minutes, well inside the free tier's limit of 10,000 calls a day. Open-Meteo's free API is for non-commercial use only.
 - `src/lib/store.svelte.ts`: settings, saved per machine and kept in sync between the two windows. Sorting is applied when showing places, so your own order is kept underneath.
-- `src-tauri/src/lib.rs`: the desktop shell (two windows, tray icon, global shortcut, remembered positions, Start with Windows).
+- `src-tauri/src/lib.rs`: the desktop shell (two windows, tray icon, global shortcut, remembered positions, Start with Windows). It also opens the Save and Load dialogs for place lists itself, so the page never handles file paths.
+- `src-tauri/capabilities/`: what each window may ask the shell to do, kept to what that window uses.
 
 ### Releasing a new version
 
@@ -104,7 +105,7 @@ git tag v0.4.0
 git push origin main --tags
 ```
 
-GitHub Actions builds the installer, signs the update, and publishes a release. Installed copies notice it within a few hours.
+GitHub Actions builds the installer, signs the update, and publishes a release. Installed copies notice it within a few hours. The workflow stops if the tag doesn't match the version in the app's files, so always set it with `bump-version.mjs` (which also updates `Cargo.lock`).
 
 The workflow signs updates with a private key held in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep an offline backup of that key. If it is lost, installed copies can't verify new versions and need a one-time manual reinstall.
 

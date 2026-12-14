@@ -1,6 +1,7 @@
 //! Desktop shell: two windows (the expanded board and the floating strip), a tray icon,
 //! the Ctrl+Alt+T shortcut, and remembering which view was open and where.
 
+use std::io::Read;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -10,6 +11,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow, WindowEvent,
 };
 use tauri_plugin_autostart::ManagerExt;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
@@ -75,9 +77,12 @@ fn apply_mode(app: &AppHandle, mode: &str, save_windows: bool) {
     let mode = if mode == "strip" { "strip" } else { "expanded" };
     let (show, hide) = if mode == "strip" { (STRIP, MAIN) } else { (MAIN, STRIP) };
     if let Some(w) = app.get_webview_window(show) {
+        // Restore a minimized window first: until then Windows reports it far off-screen.
+        if w.is_minimized().unwrap_or(false) {
+            let _ = w.unminimize();
+        }
         keep_on_screen(&w);
         let _ = w.show();
-        let _ = w.unminimize();
         let _ = w.set_focus();
     }
     if let Some(w) = app.get_webview_window(hide) {
@@ -142,9 +147,7 @@ fn get_autostart(app: AppHandle) -> bool {
 
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
-    let manager = app.autolaunch();
-    let changed = if enabled { manager.enable() } else { manager.disable() };
-    changed.map_err(|e| e.to_string())?;
+    // Note a deliberate "off" first, so it is kept even if removing the startup entry fails.
     if let Some(marker) = autostart_off_marker(&app) {
         if enabled {
             let _ = std::fs::remove_file(&marker);
@@ -155,7 +158,13 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
             let _ = std::fs::write(&marker, "Start with Windows was switched off in WorldTime's Settings.\n");
         }
     }
-    Ok(())
+    let manager = app.autolaunch();
+    match if enabled { manager.enable() } else { manager.disable() } {
+        Ok(()) => Ok(()),
+        // Already as asked (say, the entry was deleted by hand before switching it off).
+        Err(_) if manager.is_enabled().ok() == Some(enabled) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn toggle_mode(app: &AppHandle) {
@@ -166,11 +175,6 @@ fn toggle_mode(app: &AppHandle) {
 #[tauri::command]
 fn set_mode(app: AppHandle, mode: String) {
     apply_mode(&app, &mode, true);
-}
-
-#[tauri::command]
-fn get_mode(app: AppHandle) -> String {
-    current_mode(&app)
 }
 
 #[tauri::command]
@@ -191,30 +195,49 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
-fn check_json_path(path: &str) -> Result<(), String> {
-    if path.to_ascii_lowercase().ends_with(".json") {
-        Ok(())
-    } else {
-        Err("Only .json files can be used for place lists.".into())
+// --- Saving and loading place lists ------------------------------------------------------------------
+//
+// The file is always chosen in the system dialog, opened from here: the page never names a path, so
+// it can't read or write any file the person didn't pick.
+
+/// Far larger than any real place list.
+const MAX_LIST_BYTES: u64 = 2_000_000;
+
+fn places_dialog(window: &WebviewWindow) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    window
+        .dialog()
+        .file()
+        .add_filter("WorldTime places", &["json"])
+        .set_parent(window)
+}
+
+/// "Save list…": asks where to save, then writes. False if the dialog was cancelled.
+#[tauri::command]
+async fn save_places(window: WebviewWindow, contents: String) -> Result<bool, String> {
+    if contents.len() as u64 > MAX_LIST_BYTES {
+        return Err("The place list is too large to save.".into());
     }
+    let picked = places_dialog(&window).set_file_name("worldtime-places.json").blocking_save_file();
+    let Some(path) = picked else { return Ok(false) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(path, contents).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
-/// Used by "Save list…" (the path comes from the system save dialog).
+/// "Load list…": asks for a file and returns its text. None if the dialog was cancelled.
 #[tauri::command]
-fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    check_json_path(&path)?;
-    std::fs::write(&path, contents).map_err(|e| e.to_string())
-}
-
-/// Used by "Load list…" (the path comes from the system open dialog).
-#[tauri::command]
-fn read_text_file(path: String) -> Result<String, String> {
-    check_json_path(&path)?;
-    let size = std::fs::metadata(&path).map_err(|e| e.to_string())?.len();
-    if size > 2_000_000 {
+async fn load_places(window: WebviewWindow) -> Result<Option<String>, String> {
+    let Some(path) = places_dialog(&window).blocking_pick_file() else { return Ok(None) };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    file.take(MAX_LIST_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|_| "That file isn't a WorldTime place list.".to_string())?;
+    if text.len() as u64 > MAX_LIST_BYTES {
         return Err("That file is too large to be a WorldTime place list.".into());
     }
-    std::fs::read_to_string(&path).map_err(|e| e.to_string())
+    Ok(Some(text))
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -283,13 +306,12 @@ pub fn run() {
         .manage(ModeState(Mutex::new("expanded".to_string())))
         .invoke_handler(tauri::generate_handler![
             set_mode,
-            get_mode,
             set_hotkey,
             quit,
             get_autostart,
             set_autostart,
-            write_text_file,
-            read_text_file
+            save_places,
+            load_places
         ])
         .on_window_event(|window, event| {
             // Closing either view quits the app (the window positions are saved on exit).

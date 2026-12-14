@@ -31,4 +31,13 @@ writeFileSync(lockPath, JSON.stringify(lock, null, 2) + '\n');
 const cargo = join(root, 'src-tauri', 'Cargo.toml');
 writeFileSync(cargo, readFileSync(cargo, 'utf8').replace(/^version = ".*"$/m, `version = "${version}"`));
 
+// Cargo.lock records the app's own version too; keep it in step so a release build doesn't change it.
+const cargoLock = join(root, 'src-tauri', 'Cargo.lock');
+const lockText = readFileSync(cargoLock, 'utf8');
+const lockUpdated = lockText.replace(/(\[\[package\]\]\r?\nname = "worldtime"\r?\nversion = )"[^"]*"/, `$1"${version}"`);
+if (!lockUpdated.includes(`name = "worldtime"\nversion = "${version}"`) && !lockUpdated.includes(`name = "worldtime"\r\nversion = "${version}"`)) {
+  throw new Error('Could not set the version in src-tauri/Cargo.lock');
+}
+writeFileSync(cargoLock, lockUpdated);
+
 console.log(`Version set to ${version}. Commit, then: git tag v${version} && git push origin main --tags`);

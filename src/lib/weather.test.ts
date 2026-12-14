@@ -54,7 +54,7 @@ describe('units', () => {
   it('rounds temperatures and converts to Fahrenheit', () => {
     expect(formatTemp(21.7, 'c')).toBe('22°');
     expect(formatTemp(0, 'f')).toBe('32°');
-    expect(formatTemp(-40, 'f')).toBe('-40°');
+    expect(formatTemp(-40, 'f')).toBe('−40°');
     expect(formatTemp(-0.4, 'c')).toBe('0°');
   });
 });
@@ -181,5 +181,55 @@ describe('demo weather', () => {
     expect(f.times[1] - f.times[0]).toBe(HOUR);
     expect(conditionsAt(f, now - 47 * HOUR, now)).not.toBeNull();
     expect(conditionsAt(f, now + 7 * 24 * HOUR, now)).not.toBeNull();
+  });
+});
+
+describe('hours missing from a forecast', () => {
+  // 0h, 1h, then a gap where 2h should be, then 3h and 4h.
+  const f: Forecast = {
+    at: 0,
+    now: null,
+    times: [0, 1, 3, 4].map((h) => h * HOUR),
+    temp: [1, 2, 4, 5],
+    code: [0, 0, 0, 0],
+    pop: [null, null, null, null],
+  };
+
+  it('still finds the hours after the gap', () => {
+    expect(conditionsAt(f, 4 * HOUR, 0)?.temp).toBe(5);
+    expect(conditionsAt(f, 3 * HOUR - 20 * MINUTE, 0)?.temp).toBe(4);
+  });
+
+  it('shows nothing for the missing hour itself', () => {
+    expect(conditionsAt(f, 2 * HOUR, 0)).toBeNull();
+  });
+});
+
+describe('the most notable weather', () => {
+  const over = (codes: number[]) =>
+    conditionsOver(
+      { at: 0, now: null, times: codes.map((_, i) => i * HOUR), temp: codes.map(() => 10), code: codes, pop: codes.map(() => null) },
+      0,
+      codes.length * HOUR,
+      0,
+    )?.code;
+
+  it('goes by how much it matters, not by the WMO number', () => {
+    expect(over([65, 80])).toBe(65); // heavy rain over (lighter) showers
+    expect(over([80, 61])).toBe(80); // showers over light rain
+    expect(over([75, 81])).toBe(75); // heavy snow over showers
+    expect(over([3, 56, 63])).toBe(56); // freezing drizzle over rain
+    expect(over([67, 95])).toBe(95); // thunderstorms over everything
+  });
+});
+
+describe('small formatting details', () => {
+  it('writes below-zero ranges with a minus sign', () => {
+    expect(showSpan({ code: 0, lo: -5, hi: -1, pop: null }, 'c').temp).toBe('−5–−1°');
+  });
+
+  it('never keys or asks for "-0.00"', () => {
+    expect(coordKey(-0.001, 0.001)).toBe('0.00,0.00');
+    expect(new URL(forecastUrl([[-0.001, -0.004]])).searchParams.get('latitude')).toBe('0.00');
   });
 });

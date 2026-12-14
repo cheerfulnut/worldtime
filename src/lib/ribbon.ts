@@ -1,5 +1,5 @@
-// Builds the 24 hour-cells of one row. Column i is the same instant in every row
-// (home midnight + i hours), so a vertical slice through the board is one moment worldwide.
+// Builds the hour-cells of one row: 24, or 23 or 25 on a day home's clocks change. Column i is the
+// same instant in every row (home midnight + i hours), so a vertical slice is one moment worldwide.
 
 import { HOUR, MINUTE, MONTHS, WEEKDAYS, formatHour, offsetMinutes, sameYMD, zonedParts } from './time';
 import { sunAt } from './sun';
@@ -37,13 +37,13 @@ export function placeCoords(tz: string, lat: number | null, lon: number | null, 
   return [0, offsetMinutes(tz, t) / 4];
 }
 
-export function buildRibbon(tz: string, t0: number, o: RibbonOptions): Cell[] {
+export function buildRibbon(tz: string, t0: number, o: RibbonOptions, hours = 24): Cell[] {
   const [lat, lon] = placeCoords(tz, o.lat, o.lon, t0);
   const color = (t: number) => skyColor(sunAt(t, lat, lon), o.dark, o.palette);
   const cells: Cell[] = [];
   let prev = zonedParts(tz, t0 - HOUR);
   let cStart = color(t0);
-  for (let i = 0; i < 24; i++) {
+  for (let i = 0; i < hours; i++) {
     const t = t0 + i * HOUR;
     const p = zonedParts(tz, t);
     const next = zonedParts(tz, t + HOUR);
@@ -58,7 +58,7 @@ export function buildRibbon(tz: string, t0: number, o: RibbonOptions): Cell[] {
       sub: [mm, period].filter(Boolean).join(' '),
       marker: newDay || (i === 0 && p.h === 0),
       segStart: i === 0 || newDay,
-      segEnd: i === 23 || !sameYMD(p, next),
+      segEnd: i === hours - 1 || !sameYMD(p, next),
       month: MONTHS[p.m - 1].toUpperCase(),
       day: p.d,
       weekday: WEEKDAYS[p.wd].toUpperCase(),

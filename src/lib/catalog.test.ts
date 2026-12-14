@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import data from './data/cities.json';
-import { search, setCatalog } from './catalog';
+import { normalize, search, setCatalog } from './catalog';
 
 beforeAll(() => {
   setCatalog(data as unknown as Parameters<typeof setCatalog>[0]);
@@ -35,5 +35,19 @@ describe('place search', () => {
   it('returns nothing for nonsense', () => {
     expect(search('qqqzzzx')).toEqual([]);
     expect(search('   ')).toEqual([]);
+  });
+});
+
+describe('typing without special letters', () => {
+  it('matches letters that have no separate accent', () => {
+    expect(normalize('Łódź')).toBe('lodz');
+    expect(normalize('Tromsø')).toBe('tromso');
+    expect(normalize('Straße')).toBe('strasse');
+    expect(search('lodz')[0]?.name).toBe('Łódź');
+  });
+
+  it('finds places by their IANA time zone name', () => {
+    expect(search('Asia/Tokyo')[0]?.tz).toBe('Asia/Tokyo');
+    expect(search('America/New_York')[0]?.tz).toBe('America/New_York');
   });
 });

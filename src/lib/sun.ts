@@ -46,8 +46,9 @@ export function sunAt(t: number, lat: number, lon: number): Sun {
   let H = (gmst * 15 + lon) * RAD - ra; // hour angle
   H = ((((H + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
   const latR = lat * RAD;
-  const elev =
-    Math.asin(Math.sin(latR) * Math.sin(dec) + Math.cos(latR) * Math.cos(dec) * Math.cos(H)) / RAD;
+  // Clamped: rounding can push the sine a hair past ±1 with the sun straight overhead, and asin would give NaN.
+  const sinElev = Math.sin(latR) * Math.sin(dec) + Math.cos(latR) * Math.cos(dec) * Math.cos(H);
+  const elev = Math.asin(Math.max(-1, Math.min(1, sinElev))) / RAD;
   // Hour angle of sunset (−0.833° allows for refraction and the sun's disc). Midnight sun:
   // daylight spans the whole turn. Polar night: no daylight arc at all.
   const cosH0 = (Math.sin(-0.833 * RAD) - Math.sin(latR) * Math.sin(dec)) / (Math.cos(latR) * Math.cos(dec));

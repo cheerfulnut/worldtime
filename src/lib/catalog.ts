@@ -54,11 +54,15 @@ const ZONES: [string, string, string, number | null, number | null, string][] = 
   ['wat', 'West Africa Time', 'Africa/Lagos', 6.52, 3.38, 'West Africa'],
 ];
 
+// Letters that don't come apart into a plain letter and an accent, spelled the way people type them.
+const FOLD: Record<string, string> = { ł: 'l', ø: 'o', đ: 'd', ð: 'd', ß: 'ss', æ: 'ae', œ: 'oe', þ: 'th', ı: 'i', ħ: 'h' };
+
 export function normalize(s: string): string {
   return s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+    .replace(/[łøđðßæœþıħ]/g, (c) => FOLD[c])
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
@@ -72,6 +76,8 @@ interface Indexed {
   countryWords: string[];
   cc: string;
   zoneAbbrs: string[];
+  /** Words of the IANA zone, so "Asia/Tokyo" or "America/New_York" can be typed in. */
+  zoneWords: string[];
 }
 
 let index: Indexed[] | null = null;
@@ -90,6 +96,7 @@ export function buildIndex(data: CitiesData): Indexed[] {
       countryWords: normalize(subtitle).split(' '),
       cc: '',
       zoneAbbrs: abbrs.split(' '),
+      zoneWords: normalize(tz).split(' '),
     });
   }
   for (const [name, ri, cc, lat, lon, zi, pop] of data.cities) {
@@ -114,6 +121,7 @@ export function buildIndex(data: CitiesData): Indexed[] {
       countryWords: normalize(country).split(' '),
       cc: cc.toLowerCase(),
       zoneAbbrs: [],
+      zoneWords: normalize(data.zones[zi]).split(' '),
     });
   }
   return out;
@@ -125,22 +133,27 @@ export function setCatalog(data: CitiesData) {
 
 export function ensureCatalog(): Promise<void> {
   if (index) return Promise.resolve();
-  loading ??= import('./data/cities.json').then((mod) => {
-    setCatalog(mod.default as unknown as CitiesData);
-  });
+  loading ??= import('./data/cities.json').then(
+    (mod) => setCatalog(mod.default as unknown as CitiesData),
+    (err) => {
+      loading = null; // try again next time rather than failing for good
+      throw err;
+    },
+  );
   return loading;
 }
 
 function tokenScore(it: Indexed, tok: string): number {
   if (it.zoneAbbrs.includes(tok)) return 500;
   // Zone names ("Japan Standard Time") should rank below the cities they cover ("Tokyo, Japan").
-  if (it.e.kind === 'zone') return it.nameWords.some((w) => w.startsWith(tok)) ? 30 : 0;
+  if (it.e.kind === 'zone') return it.nameWords.some((w) => w.startsWith(tok)) || it.zoneWords.includes(tok) ? 30 : 0;
   if (it.nameWords.includes(tok)) return 120;
   if (it.nameWords.some((w) => w.startsWith(tok))) return 90;
   if (tok.length === 2 && (it.regionAbbr === tok || it.cc === tok)) return 60;
   if (it.regionWords.some((w) => w.startsWith(tok))) return 50;
   if (it.countryWords.some((w) => w.startsWith(tok))) return 45;
   if (tok.length >= 3 && it.name.includes(tok)) return 20;
+  if (it.zoneWords.includes(tok)) return 15;
   return 0;
 }
 

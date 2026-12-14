@@ -19,7 +19,7 @@ const out = join(root, 'src', 'lib', 'data', 'cities.json');
 
 const lines = (f) =>
   readFileSync(join(src, f), 'utf8')
-    .split('\n')
+    .split(/\r?\n/)
     .filter((l) => l && !l.startsWith('#'));
 
 // Country names

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PLACES, orderPlaces } from './places';
+import { DEFAULT_PLACES, MAX_PLACES, orderPlaces, sanitizePlace, sanitizePlaces } from './places';
 import { offsetMinutes } from './time';
 
 const WINTER = Date.UTC(2026, 11, 13, 3, 28);
@@ -54,5 +54,46 @@ describe('orderPlaces', () => {
     const list = [...DEFAULT_PLACES];
     orderPlaces(list, 'west', off(WINTER));
     expect(list).toEqual(DEFAULT_PLACES);
+  });
+});
+
+describe('sorting places without coordinates', () => {
+  // All at UTC+0, like London, UTC itself and Accra in winter.
+  const list = [
+    { name: 'East', lon: 100 },
+    { name: 'No coordinates', lon: null },
+    { name: 'West', lon: -100 },
+  ];
+
+  it('puts them where their offset would be, keeping the order consistent', () => {
+    expect(names(orderPlaces(list, 'west', () => 0))).toEqual(['West', 'No coordinates', 'East']);
+    expect(names(orderPlaces(list, 'east', () => 0))).toEqual(['East', 'No coordinates', 'West']);
+  });
+});
+
+describe('checking places from a file', () => {
+  const base = { id: 'a', name: 'Somewhere', subtitle: '', tz: 'Asia/Tokyo' };
+
+  it('keeps good coordinates', () => {
+    expect(sanitizePlace({ ...base, lat: 35.69, lon: 139.69 })).toMatchObject({ lat: 35.69, lon: 139.69 });
+  });
+
+  it('drops coordinates off the globe, or only half there', () => {
+    expect(sanitizePlace({ ...base, lat: 95, lon: 400 })).toMatchObject({ lat: null, lon: null });
+    expect(sanitizePlace({ ...base, lat: 10, lon: null })).toMatchObject({ lat: null, lon: null });
+    expect(sanitizePlace({ ...base, lat: 10, lon: 181 })).toMatchObject({ lat: null, lon: null });
+  });
+
+  it('cuts very long text and refuses unknown time zones', () => {
+    const p = sanitizePlace({ ...base, name: 'x'.repeat(5000), subtitle: 'y'.repeat(5000) });
+    expect(p?.name.length).toBe(120);
+    expect(p?.subtitle.length).toBe(120);
+    expect(sanitizePlace({ ...base, tz: 'Not/AZone' })).toBeNull();
+  });
+
+  it(`keeps at most ${MAX_PLACES} places and gives repeated ids new ones`, () => {
+    const many = sanitizePlaces(Array.from({ length: 2000 }, () => ({ ...base })));
+    expect(many).toHaveLength(MAX_PLACES);
+    expect(new Set(many.map((p) => p.id)).size).toBe(MAX_PLACES);
   });
 });

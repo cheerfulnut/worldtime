@@ -5,15 +5,17 @@
   interface Props {
     tz: string;
     t0: number;
+    /** Hours across the board (23 or 25 on a day home's clocks change). */
+    hours?: number;
     hour12: boolean;
     dark: boolean;
     palette: PaletteId;
     lat: number | null;
     lon: number | null;
   }
-  let { tz, t0, hour12, dark, palette, lat, lon }: Props = $props();
+  let { tz, t0, hours = 24, hour12, dark, palette, lat, lon }: Props = $props();
 
-  const cells = $derived(buildRibbon(tz, t0, { hour12, dark, palette, lat, lon }));
+  const cells = $derived(buildRibbon(tz, t0, { hour12, dark, palette, lat, lon }, hours));
 </script>
 
 <div class="ribbon">

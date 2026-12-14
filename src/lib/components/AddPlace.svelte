@@ -30,12 +30,16 @@
       return;
     }
     let stale = false;
-    void ensureCatalog().then(() => {
-      if (stale) return;
-      results = search(q, 7);
-      active = 0;
-      searched = true;
-    });
+    ensureCatalog().then(
+      () => {
+        if (stale) return;
+        results = search(q, 7);
+        active = 0;
+        searched = true;
+      },
+      // The city list didn't load; typing again tries once more.
+      (err) => console.warn('Could not load the city list:', err),
+    );
     return () => {
       stale = true;
     };

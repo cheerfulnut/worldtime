@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { Maximize2, RotateCcw } from '@lucide/svelte';
+  import { ArrowDownToLine, Maximize2, RotateCcw } from '@lucide/svelte';
   import StripTile from './StripTile.svelte';
-  import { clock, homePlace, isDark, orderedPlaces, settings } from '../store.svelte';
-  import { HOUR, MINUTE, WEEKDAYS, compareYMD, formatRelative, formatTime, zonedParts } from '../time';
+  import { clock, homePlace, isDark, orderedPlaces, settings, ui } from '../store.svelte';
+  import { DAY, HOUR, MINUTE, WEEKDAYS, compareYMD, formatRelative, formatTime, zonedParts } from '../time';
   import { sunAt } from '../sun';
   import { tileSky } from '../sky';
   import { placeCoords } from '../ribbon';
@@ -12,12 +12,18 @@
   import { forecastFor } from '../weather.svelte';
   import { devParams, inTauri, openUrl, quitApp, setMode, win } from '../platform';
   import { orderItems, popupMenu, separator } from '../menus';
+  import { applyUpdate, startUpdateChecks } from '../updates';
 
   /** Transparent margin around the pill so its shadow isn't clipped by the window edge. */
   const MARGIN = 8;
+  /** Scrolling looks at most this far ahead or back. */
+  const MAX_OFFSET = 7 * DAY;
 
   let offset = $state(0);
+  /** More places than fit across the screen: the last ones are cut off. */
+  let clipped = $state(false);
   let pill: HTMLDivElement;
+  let tiles: HTMLDivElement;
   let idle: ReturnType<typeof setTimeout> | undefined;
 
   const home = $derived(homePlace());
@@ -51,7 +57,7 @@
     e.preventDefault();
     const dir = Math.sign(e.deltaY || e.deltaX);
     if (!dir) return;
-    offset += dir * (e.shiftKey ? HOUR : 15 * MINUTE);
+    offset = Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, offset + dir * (e.shiftKey ? HOUR : 15 * MINUTE)));
     resetLater();
   }
 
@@ -85,7 +91,13 @@
 
   async function fit() {
     const r = pill.getBoundingClientRect();
-    await win.setSize(Math.ceil(r.width) + MARGIN * 2, Math.ceil(r.height) + MARGIN * 2);
+    // The width it would like, counting tiles cut off for lack of room...
+    const hidden = tiles.scrollWidth - tiles.clientWidth;
+    const want = Math.ceil(r.width + hidden) + MARGIN * 2;
+    // ...but never wider than the screen it is on, so the buttons at the end stay in reach.
+    const room = screen.availWidth || want;
+    clipped = hidden > 0;
+    await win.setSize(Math.min(want, room), Math.ceil(r.height) + MARGIN * 2);
   }
 
   $effect(() => {
@@ -96,11 +108,15 @@
     pill.addEventListener('wheel', onWheel, { passive: false });
     const ro = new ResizeObserver(() => void fit());
     ro.observe(pill);
-    const preview = !inTauri && devParams.get('offset');
-    if (preview) offset = Number(preview) * MINUTE;
+    ro.observe(tiles);
+    // Someone who keeps to the strip would otherwise never see that an update is ready.
+    const stopUpdates = startUpdateChecks();
+    const preview = !inTauri && Number(devParams.get('offset'));
+    if (preview) offset = preview * MINUTE;
     return () => {
       pill.removeEventListener('wheel', onWheel);
       ro.disconnect();
+      stopUpdates();
       clearTimeout(idle);
     };
   });
@@ -116,18 +132,31 @@
     onmousedown={onMouseDown}
     oncontextmenu={onContextMenu}
   >
-    {#each chips as c (c.place.id)}
-      <StripTile
-        name={c.place.name}
-        subtitle={c.place.subtitle}
-        time={c.time}
-        dayTag={c.dayCmp !== 0 ? c.weekday : null}
-        dayPrev={c.dayCmp < 0}
-        isHome={c.isHome}
-        sky={c.sky}
-        weather={c.weather}
-      />
-    {/each}
+    <div class="tiles" class:clipped bind:this={tiles}>
+      {#each chips as c (c.place.id)}
+        <StripTile
+          name={c.place.name}
+          subtitle={c.place.subtitle}
+          time={c.time}
+          dayTag={c.dayCmp !== 0 ? c.weekday : null}
+          dayPrev={c.dayCmp < 0}
+          isHome={c.isHome}
+          sky={c.sky}
+          weather={c.weather}
+        />
+      {/each}
+    </div>
+    {#if ui.updateVersion}
+      <button
+        class="update"
+        onclick={applyUpdate}
+        disabled={ui.updating}
+        title={ui.updateError || `WorldTime ${ui.updateVersion} is ready. Click to install it and restart.`}
+        aria-label={ui.updating ? 'Updating' : `Update to ${ui.updateVersion}`}
+      >
+        <ArrowDownToLine size={12} strokeWidth={2.6} />{ui.updating ? 'Updating…' : ui.updateError ? 'Retry' : 'Update'}
+      </button>
+    {/if}
     {#if offset !== 0}
       <button class="shift" title="Back to now" onclick={() => (offset = 0)} transition:fade={{ duration: 120 }}>
         <RotateCcw size={11} strokeWidth={2.6} />{formatRelative(offset)}
@@ -158,6 +187,42 @@
     white-space: nowrap;
     cursor: default;
     outline: none;
+    max-width: calc(100vw - 16px);
+  }
+  .tiles {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .tiles > :global(*) {
+    flex: none;
+  }
+  /* Cut-off tiles fade out rather than stopping at a hard edge. */
+  .tiles.clipped {
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+  .shift,
+  .update {
+    flex: none;
+  }
+  .update {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    height: 1.6rem;
+    padding: 0 0.55rem;
+    margin-left: 0.4rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 650;
+    color: var(--accent-text);
+    background: var(--accent);
+  }
+  .update:disabled {
+    opacity: 0.7;
+    cursor: progress;
   }
   .shift {
     display: flex;
@@ -173,6 +238,7 @@
     background: var(--accent);
   }
   .expand {
+    flex: none;
     width: 2.1rem;
     height: 2.1rem;
     margin-left: 0.25rem;

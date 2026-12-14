@@ -18,6 +18,8 @@ import type { Place } from './places';
 
 const KEY = 'worldtime.weather.v1';
 const LOCK = 'worldtime.weather.lock';
+/** The last problem and when to try again, shared so both windows hold back (and Settings can say so). */
+const STATUS = 'worldtime.weather.status';
 /** Fetch again once the data is this old. */
 const REFRESH = 30 * MINUTE;
 /** How often to look whether it is time to fetch. */
@@ -26,6 +28,8 @@ const CHECK_EVERY = 5 * MINUTE;
 const RETRY_AFTER = 5 * MINUTE;
 /** A larger list is fetched in a few requests, to keep each address a sensible length. */
 const BATCH = 25;
+/** Give up on a request that hangs (a dropped connection after sleep, a hotel sign-in page...). */
+const TIMEOUT = 20_000;
 
 const demo = !inTauri && devParams.get('weather') === 'demo';
 
@@ -94,12 +98,47 @@ function releaseLock(): void {
   }
 }
 
-let notBefore = 0;
+interface Status {
+  error: string;
+  /** Don't fetch before this (ms). */
+  notBefore: number;
+}
+
+/** Kept here too, in case storage is unavailable. */
+let status: Status = { error: '', notBefore: 0 };
+
+function loadStatus(): Status {
+  try {
+    const s = JSON.parse(localStorage.getItem(STATUS) ?? 'null') as Partial<Status> | null;
+    if (s && typeof s.error === 'string' && Number.isFinite(s.notBefore)) status = s as Status;
+  } catch {
+    /* keep what we have */
+  }
+  weatherStatus.error = status.error;
+  return status;
+}
+
+function saveStatus(next: Status): void {
+  status = next;
+  weatherStatus.error = next.error;
+  try {
+    localStorage.setItem(STATUS, JSON.stringify(next));
+  } catch {
+    /* storage unavailable: this window still knows */
+  }
+}
+
+/** Set when a refresh is asked for while one is running (say, a place was just added). */
+let again = false;
 
 async function refresh(): Promise<void> {
-  if (demo || !settings.weather || weatherStatus.fetching) return;
+  if (demo || !settings.weather) return;
+  if (weatherStatus.fetching) {
+    again = true;
+    return;
+  }
   const now = Date.now();
-  if (now < notBefore) return;
+  if (now < loadStatus().notBefore) return;
   loadCache(); // the other window may have fetched already
   const wanted = wantedCoords();
   const age = (c: [number, number]) => now - (data[coordKey(...c)]?.at ?? 0);
@@ -108,20 +147,21 @@ async function refresh(): Promise<void> {
   // Fetch what is due, plus anything half-way there, so places stay in step and share one request.
   const due = wanted.filter((c) => age(c) > REFRESH / 2);
   weatherStatus.fetching = true;
+  const next: Record<string, Forecast> = {};
+  // Keep only places still on the list (and data not too old to show).
+  for (const c of wanted) {
+    const k = coordKey(...c);
+    if (data[k] && now - data[k].at < STALE_AFTER) next[k] = data[k];
+  }
+  let fetched = false;
   try {
-    const next: Record<string, Forecast> = {};
-    // Keep only places still on the list (and data not too old to show).
-    for (const c of wanted) {
-      const k = coordKey(...c);
-      if (data[k] && now - data[k].at < STALE_AFTER) next[k] = data[k];
-    }
     for (let i = 0; i < due.length; i += BATCH) {
       const batch = due.slice(i, i + BATCH);
-      const res = await fetch(forecastUrl(batch), { cache: 'no-store' });
+      const res = await fetch(forecastUrl(batch), { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT) });
       if (res.status === 429) {
         // Over the free limit: back off for a good while.
-        notBefore = Date.now() + HOUR;
-        throw new Error('Open-Meteo asked WorldTime to wait a while.');
+        saveStatus({ error: 'Open-Meteo asked WorldTime to wait a while.', notBefore: Date.now() + HOUR });
+        throw new Error(status.error);
       }
       if (!res.ok) throw new Error(`Open-Meteo answered ${res.status}.`);
       const forecasts = parseForecasts(await res.json(), batch.length, Date.now());
@@ -129,29 +169,41 @@ async function refresh(): Promise<void> {
         const f = forecasts[j];
         if (f) next[coordKey(...c)] = f;
       });
+      fetched = true;
     }
-    saveCache(next);
-    weatherStatus.error = '';
+    saveStatus({ error: '', notBefore: 0 });
   } catch (e) {
-    notBefore = Math.max(notBefore, Date.now() + RETRY_AFTER);
-    weatherStatus.error = e instanceof Error ? e.message : String(e);
+    const error = e instanceof DOMException && e.name === 'TimeoutError' ? 'Open-Meteo took too long to answer.' : e instanceof Error ? e.message : String(e);
+    saveStatus({ error, notBefore: Math.max(status.notBefore, Date.now() + RETRY_AFTER) });
     console.warn('Weather update failed:', e);
   } finally {
+    // Whatever arrived is kept, even if a later request failed.
+    if (fetched) saveCache(next);
+    else void emitAppEvent('weather-changed', { from: windowLabel });
     weatherStatus.fetching = false;
     releaseLock();
+    if (again) {
+      again = false;
+      setTimeout(() => void refresh(), 1000);
+    }
   }
 }
 
 loadCache();
+loadStatus();
 
 void onAppEvent<{ from: string }>('weather-changed', (p) => {
-  if (p.from !== windowLabel) loadCache();
+  if (p.from === windowLabel) return;
+  loadCache();
+  loadStatus();
 });
 
 if (!demo) {
   setInterval(() => void refresh(), CHECK_EVERY);
   addEventListener('online', () => {
-    notBefore = 0;
+    // Back online: try again now, unless Open-Meteo asked for a longer wait.
+    const s = loadStatus();
+    if (s.notBefore <= Date.now() + RETRY_AFTER) saveStatus({ ...s, notBefore: 0 });
     void refresh();
   });
 

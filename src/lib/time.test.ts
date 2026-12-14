@@ -11,6 +11,8 @@ import {
   zoneAbbr,
   zonedMidnight,
   zonedParts,
+  zonedTimeOn,
+  type YMD,
 } from './time';
 import { buildRibbon } from './ribbon';
 import { sunAt } from './sun';
@@ -184,5 +186,43 @@ describe('sun', () => {
     expect(before.elev).toBeLessThan(0);
     expect(after.elev).toBeGreaterThan(0);
     expect(after.rising).toBe(true);
+  });
+});
+
+describe('days when the clocks change', () => {
+  const local = (tz: string, t: number) => {
+    const p = zonedParts(tz, t);
+    return `${p.m}/${p.d} ${p.h}:${String(p.min).padStart(2, '0')}`;
+  };
+
+  it('starts the day at the jump where midnight is skipped', () => {
+    expect(local('America/Santiago', zonedMidnight('America/Santiago', { y: 2026, m: 9, d: 6 }))).toBe('9/6 1:00');
+    expect(local('America/Havana', zonedMidnight('America/Havana', { y: 2026, m: 3, d: 8 }))).toBe('3/8 1:00');
+    expect(local('America/Chicago', zonedMidnight('America/Chicago', { y: 2026, m: 3, d: 8 }))).toBe('3/8 0:00');
+  });
+
+  it('finds a time of day by the clock, across a change earlier that day', () => {
+    const spring: YMD = { y: 2026, m: 3, d: 8 };
+    const autumn: YMD = { y: 2026, m: 11, d: 1 };
+    expect(local('America/Chicago', zonedTimeOn('America/Chicago', spring, 15 * 60))).toBe('3/8 15:00');
+    expect(local('America/Chicago', zonedTimeOn('America/Chicago', autumn, 15 * 60))).toBe('11/1 15:00');
+  });
+
+  it('builds 25 hours for the day the clocks go back, and 23 for the day they go forward', () => {
+    const hoursOn = (d: YMD) => (zonedMidnight('America/Chicago', addDays(d, 1)) - zonedMidnight('America/Chicago', d)) / 3_600_000;
+    const ribbon = (d: YMD) =>
+      buildRibbon('America/Chicago', zonedMidnight('America/Chicago', d), { hour12: false, dark: false, lat: 41.88, lon: -87.63 }, hoursOn(d));
+    const autumn = ribbon({ y: 2026, m: 11, d: 1 });
+    expect(autumn).toHaveLength(25);
+    expect(autumn.slice(1, 3).map((c) => c.label)).toEqual(['1', '1']);
+    expect(autumn.at(-1)?.label).toBe('23');
+    const spring = ribbon({ y: 2026, m: 3, d: 8 });
+    expect(spring).toHaveLength(23);
+    expect(spring.at(-1)?.label).toBe('23');
+  });
+
+  it('says a whole-day selection runs from 12:00 am to 12:00 am', () => {
+    const start = Date.UTC(2026, 11, 13);
+    expect(formatSpan('UTC', start, start + 24 * 3_600_000, true).time).toBe('12:00 am – 12:00 am');
   });
 });

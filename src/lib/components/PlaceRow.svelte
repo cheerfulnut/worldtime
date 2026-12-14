@@ -23,6 +23,8 @@
     home: Place;
     isHome: boolean;
     t0: number;
+    /** Hours across the board. */
+    hours: number;
     /** The instant shown, or the start of the selected span. */
     display: number;
     /** A selected span [start, end), if any. */
@@ -47,6 +49,7 @@
     home,
     isHome,
     t0,
+    hours,
     display,
     span,
     live,
@@ -80,6 +83,7 @@
   let editing = $state(false);
   let nameDraft = $state('');
   let subDraft = $state('');
+  let nameInput = $state<HTMLInputElement>();
 
   function startEdit() {
     nameDraft = place.name;
@@ -94,6 +98,8 @@
   function restore() {
     nameDraft = place.origName;
     subDraft = place.origSubtitle;
+    // The undo button goes away now; keep the focus in the editor so it doesn't close.
+    nameInput?.focus();
   }
   function onKey(e: KeyboardEvent) {
     if (e.key === 'Enter') {
@@ -135,6 +141,7 @@
       <div class="place editing" role="group" onfocusout={onFocusOut}>
         <input
           class="edit-name"
+          bind:this={nameInput}
           bind:value={nameDraft}
           onkeydown={onKey}
           placeholder={place.origName}
@@ -145,7 +152,7 @@
         <input class="edit-sub" bind:value={subDraft} onkeydown={onKey} placeholder="Description" maxlength="60" spellcheck="false" />
         <div class="edit-actions">
           <button title="Save (Enter)" onclick={commit}><Check size={14} /></button>
-          {#if renamed || nameDraft !== place.origName}
+          {#if renamed || nameDraft !== place.origName || subDraft !== place.origSubtitle}
             <button title="Back to “{place.origName}”" onclick={restore}><Undo2 size={14} /></button>
           {/if}
         </div>
@@ -193,7 +200,7 @@
       {/if}
     </div>
   </div>
-  <Ribbon tz={place.tz} {t0} {hour12} {dark} {palette} lat={place.lat} lon={place.lon} />
+  <Ribbon tz={place.tz} {t0} {hours} {hour12} {dark} {palette} lat={place.lat} lon={place.lon} />
 </div>
 
 <style>

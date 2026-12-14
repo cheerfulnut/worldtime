@@ -83,7 +83,18 @@ export function zonedMidnight(tz: string, date: YMD): number {
   const base = Date.UTC(date.y, date.m - 1, date.d);
   let t = base - offsetMinutes(tz, base) * MINUTE;
   t = base - offsetMinutes(tz, t) * MINUTE;
+  // Where the clocks jump forward at midnight (Santiago, Havana), the guess above lands an hour
+  // early, in the evening before. The day then starts at the jump, which is midnight by the old offset.
+  if (compareYMD(zonedParts(tz, t), date) < 0) t = base - offsetMinutes(tz, t) * MINUTE;
   return t;
+}
+
+/** The instant the clocks in `tz` read `minutes` past midnight on `date` (as the clock reads, not as time elapses). */
+export function zonedTimeOn(tz: string, date: YMD, minutes: number): number {
+  const start = zonedMidnight(tz, date);
+  const t = start + minutes * MINUTE;
+  // Correct for a daylight-saving change earlier that day.
+  return t - (offsetMinutes(tz, t) - offsetMinutes(tz, start)) * MINUTE;
 }
 
 export function ymdOf(tz: string, t: number): YMD {
@@ -180,7 +191,8 @@ export function formatSpan(tz: string, a: number, b: number, hour12: boolean): S
   const pb = zonedParts(tz, b);
   const from = formatTime(pa, hour12);
   const to = formatTime(pb, hour12);
-  if (from.period === to.period) from.period = '';
+  // "9:00 – 11:30 am", but a whole day keeps both: "12:00 am – 12:00 am".
+  if (from.period === to.period && from.main !== to.main) from.period = '';
   // A span that ends exactly at midnight still belongs to the day it started on.
   const crossesMidnight = !sameYMD(pa, zonedParts(tz, b - 1));
   const join = (t: { main: string; period: string }) => (t.period ? `${t.main} ${t.period}` : t.main);

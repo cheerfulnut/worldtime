@@ -1,9 +1,9 @@
 // App state shared by both windows. Settings live in localStorage (per machine) and every
 // change is broadcast so the strip and the expanded view always agree.
 
-import { DEFAULT_PLACES, isPlaceOrder, makePlace, newId, orderPlaces, type Place, type PlaceOrder, type PlaceSeed } from './places';
-import { MINUTE, isValidZone, offsetMinutes, zoneCityName } from './time';
-import { devParams, emitAppEvent, inTauri, onAppEvent, windowLabel, type Mode } from './platform';
+import { DEFAULT_PLACES, isPlaceOrder, makePlace, orderPlaces, sanitizePlaces, type Place, type PlaceOrder, type PlaceSeed } from './places';
+import { MINUTE, offsetMinutes, zoneCityName } from './time';
+import { devParams, emitAppEvent, inTauri, onAppEvent, windowLabel } from './platform';
 import { isPaletteId, type PaletteId } from './sky';
 import { defaultTempUnit, type TempUnit } from './weather';
 
@@ -54,11 +54,12 @@ function sameRules(a: string, b: string): boolean {
 }
 
 export function defaultSettings(): Settings {
-  const places = DEFAULT_PLACES.map(makePlace);
+  // Fixed ids, so both windows starting at once for the first time come up with the same list.
+  const places = DEFAULT_PLACES.map((seed, i) => ({ ...makePlace(seed), id: `default-${i}` }));
   const sys = systemZone();
   let home = places.find((p) => p.tz === sys) ?? places.find((p) => sameRules(p.tz, sys));
   if (!home) {
-    home = makePlace({ name: zoneCityName(sys), subtitle: 'Local time', tz: sys, lat: null, lon: null });
+    home = { ...makePlace({ name: zoneCityName(sys), subtitle: 'Local time', tz: sys, lat: null, lon: null }), id: 'local' };
     places.unshift(home);
   }
   return {
@@ -74,41 +75,6 @@ export function defaultSettings(): Settings {
     weather: true,
     tempUnit: defaultTempUnit(navigator.language || 'en-US'),
   };
-}
-
-const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const str = (v: unknown) => (typeof v === 'string' ? v : null);
-
-export function sanitizePlace(x: unknown): Place | null {
-  if (!x || typeof x !== 'object') return null;
-  const o = x as Record<string, unknown>;
-  const tz = str(o.tz);
-  if (!tz || !isValidZone(tz)) return null;
-  const name = str(o.name)?.trim() || zoneCityName(tz);
-  const subtitle = str(o.subtitle) ?? '';
-  return {
-    id: str(o.id) || newId(),
-    name,
-    subtitle,
-    tz,
-    lat: num(o.lat),
-    lon: num(o.lon),
-    origName: str(o.origName) ?? name,
-    origSubtitle: str(o.origSubtitle) ?? subtitle,
-  };
-}
-
-function sanitizePlaces(list: unknown[]): Place[] {
-  const seen = new Set<string>();
-  const out: Place[] = [];
-  for (const raw of list) {
-    const p = sanitizePlace(raw);
-    if (!p) continue;
-    if (seen.has(p.id)) p.id = newId();
-    seen.add(p.id);
-    out.push(p);
-  }
-  return out;
 }
 
 export function sanitizeSettings(raw: unknown): Settings {
@@ -131,14 +97,18 @@ export function sanitizeSettings(raw: unknown): Settings {
   return s;
 }
 
-function load(): Settings {
-  let s: Settings;
+/** What is saved, or null if nothing (usable) is. */
+function stored(): Settings | null {
   try {
     const raw = localStorage.getItem(KEY);
-    s = raw ? sanitizeSettings(JSON.parse(raw)) : defaultSettings();
+    return raw ? sanitizeSettings(JSON.parse(raw)) : null;
   } catch {
-    s = defaultSettings();
+    return null;
   }
+}
+
+function load(saved = stored()): Settings {
+  const s = saved ?? defaultSettings();
   if (!inTauri) {
     const theme = devParams.get('theme');
     if (theme === 'light' || theme === 'dark') s.theme = theme;
@@ -159,9 +129,11 @@ function load(): Settings {
   return s;
 }
 
-export const settings: Settings = $state(load());
-
-let lastSaved = '';
+const atStart = stored();
+const initial = load(atStart);
+// Saved settings needn't be written back (or announced) just because a window opened.
+let lastSaved = atStart ? JSON.stringify(initial) : '';
+export const settings: Settings = $state(initial);
 $effect.root(() => {
   $effect(() => {
     const json = JSON.stringify(settings);
@@ -172,13 +144,20 @@ $effect.root(() => {
     } catch {
       /* storage full or unavailable */
     }
-    void emitAppEvent('settings-changed', { from: windowLabel });
+    // The settings travel with the message, so the other window never reads storage too early.
+    void emitAppEvent('settings-changed', { from: windowLabel, json });
   });
 });
 
-void onAppEvent<{ from: string }>('settings-changed', (p) => {
+void onAppEvent<{ from: string; json?: string }>('settings-changed', (p) => {
   if (p.from === windowLabel) return;
-  Object.assign(settings, load());
+  let next: Settings | null = null;
+  try {
+    if (p.json) next = sanitizeSettings(JSON.parse(p.json));
+  } catch {
+    /* fall back to storage */
+  }
+  Object.assign(settings, next ?? load());
   lastSaved = JSON.stringify(settings);
 });
 
@@ -213,7 +192,8 @@ export const ui = $state({
   updateVersion: '',
   updating: false,
   updateError: '',
-  mode: 'expanded' as Mode,
+  /** Ctrl+Alt+T is switched on but couldn't be claimed (another program has it). */
+  hotkeyFailed: false,
 });
 
 // --- Places --------------------------------------------------------------------------------------
@@ -287,6 +267,7 @@ export function importJson(text: string): number {
   }
   const o = raw as Record<string, unknown> | null;
   if (!o || !Array.isArray(o.places)) throw new Error("That file isn't a WorldTime place list.");
+  // Only the first MAX_PLACES are kept.
   const places = sanitizePlaces(o.places);
   if (!places.length) throw new Error('No usable places were found in that file.');
   settings.places = places;

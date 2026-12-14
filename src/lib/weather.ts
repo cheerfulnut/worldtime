@@ -24,9 +24,9 @@ export function defaultTempUnit(locale: string): TempUnit {
 }
 
 export function formatTemp(celsius: number, unit: TempUnit): string {
-  const v = unit === 'f' ? (celsius * 9) / 5 + 32 : celsius;
-  // Math.round(-0.4) is -0, which prints as "0" but avoid it anyway.
-  return `${Math.round(v) || 0}°`;
+  const v = Math.round(unit === 'f' ? (celsius * 9) / 5 + 32 : celsius);
+  // A true minus sign reads better than a hyphen, above all in a range ("−5–−1°"). (`|| 0` turns -0 into 0.)
+  return `${v < 0 ? `−${-v}` : v || 0}°`;
 }
 
 // --- Conditions ------------------------------------------------------------------------------------
@@ -49,38 +49,43 @@ interface CodeInfo {
   icon: WeatherIcon;
   /** Rain, snow or storms: worth pointing out. */
   wet: boolean;
+  /** How much it matters, for picking what to show across a stretch of time (higher wins). */
+  rank: number;
 }
 
-// WMO weather interpretation codes, as used by Open-Meteo.
+// WMO weather interpretation codes, as used by Open-Meteo. The codes themselves aren't in order of
+// severity (80, showers, is above 65, heavy rain), hence the separate rank: heavier beats lighter,
+// then ice and snow beat rain.
 const CODES: Record<number, CodeInfo> = {
-  0: { label: 'Clear', icon: 'clear', wet: false },
-  1: { label: 'Mostly clear', icon: 'clear', wet: false },
-  2: { label: 'Partly cloudy', icon: 'partly', wet: false },
-  3: { label: 'Cloudy', icon: 'cloudy', wet: false },
-  45: { label: 'Fog', icon: 'fog', wet: false },
-  48: { label: 'Icy fog', icon: 'fog', wet: false },
-  51: { label: 'Light drizzle', icon: 'drizzle', wet: true },
-  53: { label: 'Drizzle', icon: 'drizzle', wet: true },
-  55: { label: 'Heavy drizzle', icon: 'drizzle', wet: true },
-  56: { label: 'Freezing drizzle', icon: 'freezing', wet: true },
-  57: { label: 'Freezing drizzle', icon: 'freezing', wet: true },
-  61: { label: 'Light rain', icon: 'rain', wet: true },
-  63: { label: 'Rain', icon: 'rain', wet: true },
-  65: { label: 'Heavy rain', icon: 'rain', wet: true },
-  66: { label: 'Freezing rain', icon: 'freezing', wet: true },
-  67: { label: 'Freezing rain', icon: 'freezing', wet: true },
-  71: { label: 'Light snow', icon: 'snow', wet: true },
-  73: { label: 'Snow', icon: 'snow', wet: true },
-  75: { label: 'Heavy snow', icon: 'snow', wet: true },
-  77: { label: 'Snow', icon: 'snow', wet: true },
-  80: { label: 'Showers', icon: 'showers', wet: true },
-  81: { label: 'Showers', icon: 'showers', wet: true },
-  82: { label: 'Heavy showers', icon: 'showers', wet: true },
-  85: { label: 'Snow showers', icon: 'snow', wet: true },
-  86: { label: 'Heavy snow showers', icon: 'snow', wet: true },
-  95: { label: 'Thunderstorms', icon: 'thunder', wet: true },
-  96: { label: 'Thunderstorms with hail', icon: 'thunder', wet: true },
-  99: { label: 'Thunderstorms with hail', icon: 'thunder', wet: true },
+  0: { label: 'Clear', icon: 'clear', wet: false, rank: 0 },
+  1: { label: 'Mostly clear', icon: 'clear', wet: false, rank: 1 },
+  2: { label: 'Partly cloudy', icon: 'partly', wet: false, rank: 2 },
+  3: { label: 'Cloudy', icon: 'cloudy', wet: false, rank: 3 },
+  45: { label: 'Fog', icon: 'fog', wet: false, rank: 4 },
+  48: { label: 'Icy fog', icon: 'fog', wet: false, rank: 5 },
+  51: { label: 'Light drizzle', icon: 'drizzle', wet: true, rank: 10 },
+  53: { label: 'Drizzle', icon: 'drizzle', wet: true, rank: 11 },
+  55: { label: 'Heavy drizzle', icon: 'drizzle', wet: true, rank: 12 },
+  61: { label: 'Light rain', icon: 'rain', wet: true, rank: 20 },
+  80: { label: 'Showers', icon: 'showers', wet: true, rank: 21 },
+  71: { label: 'Light snow', icon: 'snow', wet: true, rank: 22 },
+  85: { label: 'Snow showers', icon: 'snow', wet: true, rank: 23 },
+  77: { label: 'Snow', icon: 'snow', wet: true, rank: 24 },
+  63: { label: 'Rain', icon: 'rain', wet: true, rank: 30 },
+  81: { label: 'Showers', icon: 'showers', wet: true, rank: 31 },
+  73: { label: 'Snow', icon: 'snow', wet: true, rank: 32 },
+  65: { label: 'Heavy rain', icon: 'rain', wet: true, rank: 40 },
+  82: { label: 'Heavy showers', icon: 'showers', wet: true, rank: 41 },
+  75: { label: 'Heavy snow', icon: 'snow', wet: true, rank: 42 },
+  86: { label: 'Heavy snow showers', icon: 'snow', wet: true, rank: 43 },
+  // Ice on the roads matters even when light.
+  56: { label: 'Freezing drizzle', icon: 'freezing', wet: true, rank: 44 },
+  57: { label: 'Freezing drizzle', icon: 'freezing', wet: true, rank: 45 },
+  66: { label: 'Freezing rain', icon: 'freezing', wet: true, rank: 46 },
+  67: { label: 'Freezing rain', icon: 'freezing', wet: true, rank: 47 },
+  95: { label: 'Thunderstorms', icon: 'thunder', wet: true, rank: 50 },
+  96: { label: 'Thunderstorms with hail', icon: 'thunder', wet: true, rank: 51 },
+  99: { label: 'Thunderstorms with hail', icon: 'thunder', wet: true, rank: 52 },
 };
 
 export function describeCode(code: number): CodeInfo {
@@ -118,7 +123,7 @@ export interface Conditions {
 }
 
 export interface SpanConditions {
-  /** The most notable weather across the stretch (the highest WMO code). */
+  /** The most notable weather across the stretch. */
   code: number;
   lo: number;
   hi: number;
@@ -132,18 +137,24 @@ const NOW_FRESH = 90 * MINUTE;
 /** ...and the instant on show is this close to the present. */
 const NOW_WINDOW = 20 * MINUTE;
 
-/** Index of the hour nearest `t`, or -1 when `t` is outside the forecast. */
+/** Index of the hour nearest `t`, or -1 when no hour in the forecast is within half an hour of it. */
 function hourIndex(f: Forecast, t: number): number {
-  if (!f.times.length) return -1;
-  const i = Math.round((t - f.times[0]) / HOUR);
-  if (i < 0 || i >= f.times.length) return -1;
-  // Hours are contiguous in practice; check rather than trust it.
-  if (Math.abs(f.times[i] - t) <= HOUR / 2) return i;
-  let best = -1;
-  for (let j = 0; j < f.times.length; j++) {
-    if (Math.abs(f.times[j] - t) <= HOUR / 2 && (best < 0 || Math.abs(f.times[j] - t) < Math.abs(f.times[best] - t))) best = j;
+  const { times } = f;
+  const n = times.length;
+  if (!n || t < times[0] - HOUR / 2 || t > times[n - 1] + HOUR / 2) return -1;
+  // Hours are contiguous in practice, so try the obvious one first.
+  const guess = Math.round((t - times[0]) / HOUR);
+  if (guess < n && Math.abs(times[guess] - t) <= HOUR / 2) return guess;
+  // An hour is missing somewhere: find the first hour at or after `t`, then take the nearer neighbour.
+  let lo = 0;
+  let hi = n - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] < t) lo = mid + 1;
+    else hi = mid;
   }
-  return best;
+  const best = lo > 0 && t - times[lo - 1] <= Math.abs(times[lo] - t) ? lo - 1 : lo;
+  return Math.abs(times[best] - t) <= HOUR / 2 ? best : -1;
 }
 
 /** The weather at instant `t`, as known at `now`. Null if there's no usable data for then. */
@@ -171,7 +182,7 @@ export function conditionsOver(f: Forecast | null | undefined, a: number, b: num
       out = { code: f.code[i], lo: f.temp[i], hi: f.temp[i], pop: pop ?? null };
       continue;
     }
-    out.code = Math.max(out.code, f.code[i]);
+    if (describeCode(f.code[i]).rank > describeCode(out.code).rank) out.code = f.code[i];
     out.lo = Math.min(out.lo, f.temp[i]);
     out.hi = Math.max(out.hi, f.temp[i]);
     if (pop != null) out.pop = Math.max(out.pop ?? 0, pop);
@@ -233,16 +244,19 @@ export function showSpan(c: SpanConditions, unit: TempUnit): ShownWeather {
 
 export const FORECAST_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
 
+/** A coordinate to two decimal places (about a kilometre), never "-0.00". */
+const coord = (v: number) => (Math.round(v * 100) / 100 || 0).toFixed(2);
+
 /** Coordinates rounded to about a kilometre: the key a forecast is stored under. */
 export function coordKey(lat: number, lon: number): string {
-  return `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  return `${coord(lat)},${coord(lon)}`;
 }
 
 /** One request for several places. Each place counts as one call against the free limit. */
 export function forecastUrl(coords: readonly (readonly [number, number])[]): string {
   const q = new URLSearchParams({
-    latitude: coords.map(([lat]) => lat.toFixed(2)).join(','),
-    longitude: coords.map(([, lon]) => lon.toFixed(2)).join(','),
+    latitude: coords.map(([lat]) => coord(lat)).join(','),
+    longitude: coords.map(([, lon]) => coord(lon)).join(','),
     current: 'temperature_2m,weather_code',
     hourly: 'temperature_2m,weather_code,precipitation_probability',
     timeformat: 'unixtime',

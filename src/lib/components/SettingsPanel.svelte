@@ -5,7 +5,7 @@
   import Segmented from './Segmented.svelte';
   import Toggle from './Toggle.svelte';
   import { exportJson, importJson, isDark, restoreDefaults, settings, ui } from '../store.svelte';
-  import { appVersion, getAutostart, inTauri, openJsonFile, openLink, saveJsonFile, setAutostart } from '../platform';
+  import { appVersion, getAutostart, inTauri, openLink, openPlacesFile, savePlacesFile, setAutostart } from '../platform';
   import { ATTRIBUTION_URL } from '../weather';
   import { weatherStatus } from '../weather.svelte';
   import { applyUpdate, lookForUpdate } from '../updates';
@@ -20,6 +20,9 @@
   );
 
   let autostart = $state(false);
+  /** The switch waits until Windows has said whether WorldTime starts with it. */
+  let autostartKnown = $state(false);
+  let closeBtn: HTMLButtonElement;
   let version = $state('');
   let checking = $state(false);
   let updateMsg = $state('');
@@ -27,12 +30,14 @@
   let confirmReset = $state(false);
 
   onMount(async () => {
+    closeBtn.focus();
     version = await appVersion();
     try {
       autostart = (await getAutostart()) ?? false;
     } catch {
       autostart = false;
     }
+    autostartKnown = true;
   });
 
   async function changeAutostart(on: boolean) {
@@ -59,7 +64,7 @@
 
   async function doExport() {
     try {
-      if (await saveJsonFile('worldtime-places.json', exportJson())) placesMsg = 'Place list saved.';
+      if (await savePlacesFile(exportJson())) placesMsg = 'Place list saved.';
     } catch (e) {
       placesMsg = `Couldn't save: ${e}`;
     }
@@ -67,7 +72,7 @@
 
   async function doImport() {
     try {
-      const text = await openJsonFile();
+      const text = await openPlacesFile();
       if (text == null) return;
       placesMsg = `Loaded ${importJson(text)} places.`;
     } catch (e) {
@@ -88,10 +93,18 @@
 </script>
 
 <div class="scrim" role="presentation" onclick={onclose} transition:fade={{ duration: 160 }}></div>
-<aside class="drawer" transition:fly={{ x: 360, duration: 260, opacity: 1 }} aria-label="Settings">
+<div
+  class="drawer"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="settings-title"
+  transition:fly={{ x: 360, duration: 260, opacity: 1 }}
+>
   <header>
-    <h2>Settings</h2>
-    <button class="close" title="Close (Esc)" onclick={onclose}><X size={18} /></button>
+    <h2 id="settings-title">Settings</h2>
+    <button class="close" title="Close (Esc)" aria-label="Close settings" bind:this={closeBtn} onclick={onclose}
+      ><X size={18} /></button
+    >
   </header>
 
   <div class="body">
@@ -161,6 +174,9 @@
       <h3>Strip</h3>
       <Toggle label="Keep the strip above other windows" bind:checked={settings.stripOnTop} />
       <Toggle label="Ctrl + Alt + T switches views" hint="Works from any app" bind:checked={settings.hotkey} />
+      {#if settings.hotkey && ui.hotkeyFailed}
+        <p class="msg error">Another program is already using Ctrl + Alt + T, so the shortcut can't work right now.</p>
+      {/if}
     </section>
 
     <section>
@@ -189,7 +205,7 @@
       {/if}
     </section>
 
-    {#if inTauri}
+    {#if inTauri && autostartKnown}
       <section>
         <h3>Startup</h3>
         <Toggle
@@ -261,7 +277,7 @@
       >Weather data by Open-Meteo.com</a
     > (CC BY 4.0).
   </footer>
-</aside>
+</div>
 
 <style>
   .scrim {

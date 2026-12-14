@@ -24,9 +24,9 @@
   } from '../store.svelte';
   import { ORDER_CHOICES, orderItems, popupMenu, separator } from '../menus';
   import {
-    DAY,
     HOUR,
     MINUTE,
+    addDays,
     formatDate,
     formatDuration,
     formatRelative,
@@ -36,6 +36,7 @@
     ymdOf,
     zonedMidnight,
     zonedParts,
+    zonedTimeOn,
     type YMD,
   } from '../time';
   import { copyText, devParams, inTauri, openLink, setHotkey } from '../platform';
@@ -45,8 +46,6 @@
   import { startUpdateChecks } from '../updates';
 
   const STEP = 15 * MINUTE;
-  /** Quarter hours across the board. */
-  const STEPS = 96;
   /** How close (in pixels) the pointer must be to an edge of a selection to grab it. */
   const EDGE = 7;
 
@@ -59,6 +58,8 @@
   let atEdge = $state(false);
   let copied = $state(false);
   let reordering = $state<string | null>(null);
+  /** Ends a row drag in progress. */
+  let endReorder: (() => void) | null = null;
   /** A place to start renaming (picked from the right-click menu). */
   let renaming = $state<string | null>(null);
   /** Width of the name column, fitted to the longest name or description (rem). */
@@ -74,36 +75,58 @@
   const today = $derived(ymdOf(home.tz, clock.now));
   const day = $derived(viewDay ?? today);
   const t0 = $derived(zonedMidnight(home.tz, day));
+  /** Hours on the board: 24, or 23 or 25 on a day home's clocks change. */
+  const hours = $derived(Math.max(1, Math.ceil((zonedMidnight(home.tz, addDays(day, 1)) - t0) / HOUR)));
+  const boardLen = $derived(hours * HOUR);
+  /** Quarter hours across the board. */
+  const steps = $derived(hours * 4);
   const display = $derived(span ? span[0] : (hover ?? pinned ?? clock.now));
   const live = $derived(span === null && hover === null && pinned === null);
   const homeParts = $derived(zonedParts(home.tz, display));
   const homeTime = $derived(formatTime(homeParts, settings.hour12));
 
-  const frac = (t: number) => (t - t0) / DAY;
+  const frac = (t: number) => (t - t0) / boardLen;
   const cursorFrac = $derived(frac(display));
   const nowFrac = $derived(frac(clock.now));
   const showCursor = $derived(span === null && cursorFrac >= 0 && cursorFrac < 1);
-  const col = $derived(Math.floor(cursorFrac * 24));
+  const col = $derived(Math.floor(cursorFrac * hours));
   const spanA = $derived(span ? Math.max(0, frac(span[0])) : 0);
   const spanB = $derived(span ? Math.min(1, frac(span[1])) : 0);
-  const lastStep = $derived(t0 + (STEPS - 1) * STEP);
+  const lastStep = $derived(t0 + (steps - 1) * STEP);
+
+  /** Minutes past midnight on home's clock at instant `t`. */
+  function clockMinutes(t: number): number {
+    const p = zonedParts(home.tz, t);
+    return p.h * 60 + p.min;
+  }
 
   function selectDay(d: YMD) {
     hover = null;
-    // A selection keeps its time of day on the new date.
+    const start = zonedMidnight(home.tz, d);
+    const end = zonedMidnight(home.tz, addDays(d, 1));
+    // A selection keeps its time of day on the new date (by the clock, even across a daylight-saving change).
     if (span) {
-      const shift = zonedMidnight(home.tz, d) - t0;
-      span = [span[0] + shift, span[1] + shift];
+      const len = Math.min(span[1] - span[0], end - start);
+      const a = Math.max(start, Math.min(end - len, zonedTimeOn(home.tz, d, clockMinutes(span[0]))));
+      span = [a, a + len];
     }
     if (sameYMD(d, today)) {
       viewDay = null;
       pinned = null;
       return;
     }
-    const timeOfDay = clock.now - zonedMidnight(home.tz, today);
     viewDay = d;
-    pinned = span ? null : zonedMidnight(home.tz, d) + timeOfDay;
+    pinned = span ? null : Math.min(zonedTimeOn(home.tz, d, clockMinutes(clock.now)), end - STEP);
   }
+
+  // A picked time or selection stays on the board: when midnight passes, or home moves to another
+  // time zone, the board follows it to its day.
+  $effect(() => {
+    const t = span ? span[0] : pinned;
+    if (t === null || (t >= t0 && t < t0 + boardLen)) return;
+    const d = ymdOf(home.tz, t);
+    viewDay = sameYMD(d, today) ? null : d;
+  });
 
   function backToNow() {
     viewDay = null;
@@ -113,12 +136,12 @@
   }
 
   /** The quarter hour under the pointer. `clamp` keeps a drag that leaves the board on its edge. */
-  function instantAt(clientX: number, clamp = false, max = STEPS - 1): number | null {
+  function instantAt(clientX: number, clamp = false, max = steps - 1): number | null {
     const r = overlayEl.getBoundingClientRect();
     if (r.width === 0) return null;
     if (!clamp && (clientX < r.left || clientX > r.right)) return null;
-    const steps = Math.round(((clientX - r.left) / r.width) * STEPS);
-    return t0 + Math.min(max, Math.max(0, steps)) * STEP;
+    const n = Math.round(((clientX - r.left) / r.width) * steps);
+    return t0 + Math.min(max, Math.max(0, n)) * STEP;
   }
 
   /** Which edge of the selection (0 = start, 1 = end) is under the pointer, if any. */
@@ -150,7 +173,7 @@
     if (span) {
       // Slide the whole selection, keeping its length, within the day on show.
       const len = span[1] - span[0];
-      const a = Math.max(t0, Math.min(t0 + DAY - len, span[0] + delta));
+      const a = Math.max(t0, Math.min(t0 + boardLen - len, span[0] + delta));
       span = [a, a + len];
       return;
     }
@@ -170,7 +193,7 @@
       selecting = true;
       hover = null;
       pinned = null;
-      const t = instantAt(e.clientX, true, STEPS);
+      const t = instantAt(e.clientX, true, steps);
       if (t !== null) setSpan(press.anchor, t);
       return;
     }
@@ -182,7 +205,7 @@
   function onDown(e: PointerEvent) {
     if (e.button !== 0 || reordering) return;
     if ((e.target as HTMLElement).closest('button, input')) return;
-    const t = instantAt(e.clientX, false, STEPS);
+    const t = instantAt(e.clientX, false, steps);
     if (t === null) return;
     rowsEl.setPointerCapture(e.pointerId);
     const edge = edgeAt(e.clientX);
@@ -242,7 +265,7 @@
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       e.preventDefault();
       nudge((e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? HOUR : STEP));
-    } else if (e.key === 'n' || e.key === 'Home') {
+    } else if ((e.key === 'n' || e.key === 'N' || e.key === 'Home') && !e.ctrlKey && !e.altKey && !e.metaKey) {
       backToNow();
     }
   }
@@ -252,23 +275,33 @@
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    endReorder?.();
     reordering = id;
     hover = null;
     const move = (ev: PointerEvent) => {
-      // Rearranging by hand ends automatic sorting, starting from the order on show.
-      keepShownOrder();
       const y = ev.clientY - rowsEl.getBoundingClientRect().top;
       const wraps = [...rowsEl.querySelectorAll<HTMLElement>('[data-place-id]')];
       const idx = wraps.findIndex((w) => y >= w.offsetTop && y < w.offsetTop + w.offsetHeight);
-      if (idx >= 0) movePlace(id, idx);
+      // Nothing changes until the row is dragged over another one.
+      if (idx < 0 || wraps[idx].dataset.placeId === id) return;
+      // Rearranging by hand ends automatic sorting, starting from the order on show.
+      keepShownOrder();
+      movePlace(id, idx);
     };
-    const up = () => {
+    // Also when the drag is interrupted (Alt+Tab, a system prompt), so the board never stays locked.
+    const end = () => {
       reordering = null;
+      endReorder = null;
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
     };
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    endReorder = end;
   }
 
   function textWidth(el: Element | null): number {
@@ -355,7 +388,8 @@
   }
 
   $effect(() => {
-    void setHotkey(settings.hotkey);
+    const on = settings.hotkey;
+    void setHotkey(on).then((ok) => (ui.hotkeyFailed = on && !ok));
   });
 
   onMount(() => {
@@ -375,6 +409,7 @@
     return () => {
       rowsEl.removeEventListener('wheel', wheel);
       stopUpdates();
+      endReorder?.();
     };
   });
 </script>
@@ -448,6 +483,7 @@
             {home}
             isHome={place.id === home.id}
             {t0}
+            {hours}
             {display}
             {span}
             {live}
@@ -486,7 +522,7 @@
               <div class="line ghost" style:left="{frac(hover) * 100}%"></div>
             {/if}
           {:else if showCursor}
-            <div class="col" class:live style:left="{(col / 24) * 100}%"></div>
+            <div class="col" class:live style:left="{(col / hours) * 100}%" style:width="{100 / hours}%"></div>
             <div class="line" class:live style:left="{cursorFrac * 100}%"></div>
           {/if}
         {/if}
@@ -665,7 +701,6 @@
     position: absolute;
     top: 0;
     bottom: 0;
-    width: calc(100% / 24);
     border-radius: 11px;
     border: 2px solid var(--accent-line);
     background: var(--accent-soft);

@@ -1,21 +1,16 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "What the WorldTime windows are allowed to do",
-  "windows": ["main", "strip"],
+  "identifier": "strip",
+  "description": "What the floating strip is allowed to do",
+  "windows": ["strip"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "core:window:allow-minimize",
-    "core:window:allow-toggle-maximize",
-    "core:window:allow-internal-toggle-maximize",
-    "core:window:allow-close",
     "core:window:allow-set-size",
     "core:window:allow-set-always-on-top",
     "core:menu:default",
     "updater:default",
-    "process:default",
-    "dialog:default",
+    "process:allow-restart",
     {
       "identifier": "opener:allow-open-url",
       "allow": [{ "url": "https://open-meteo.com/*" }]

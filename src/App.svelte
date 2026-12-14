@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import Expanded from './lib/components/Expanded.svelte';
   import Strip from './lib/components/Strip.svelte';
-  import { isDark, settings, ui } from './lib/store.svelte';
+  import { isDark, settings } from './lib/store.svelte';
   import { devParams, inTauri, isStripWindow, onAppEvent, type Mode } from './lib/platform';
 
   let entering = $state(false);
@@ -26,7 +26,6 @@
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unlisten = onAppEvent<Mode>('mode-changed', (mode) => {
-      ui.mode = mode;
       if ((mode === 'strip') === isStripWindow) {
         entering = true;
         clearTimeout(timer);
