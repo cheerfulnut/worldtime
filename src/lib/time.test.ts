@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MINUTE,
   addDays,
+  clockChangeNear,
+  clockChanges,
+  dayName,
   formatDuration,
   formatOffset,
   formatSpan,
@@ -224,5 +227,53 @@ describe('days when the clocks change', () => {
   it('says a whole-day selection runs from 12:00 am to 12:00 am', () => {
     const start = Date.UTC(2026, 11, 13);
     expect(formatSpan('UTC', start, start + 24 * 3_600_000, true).time).toBe('12:00 am – 12:00 am');
+  });
+});
+
+describe('clock changes', () => {
+  it('finds daylight saving starting and ending, to the minute', () => {
+    // 2:00 am CST on the second Sunday in March; 3:00 am AEDT on the first Sunday in April.
+    expect(clockChanges('America/Chicago', Date.UTC(2027, 2, 10), Date.UTC(2027, 2, 20))).toEqual([
+      { at: Date.UTC(2027, 2, 14, 8), before: -360, after: -300 },
+    ]);
+    expect(clockChanges('Australia/Sydney', Date.UTC(2027, 3, 1), Date.UTC(2027, 3, 10))).toEqual([
+      { at: Date.UTC(2027, 3, 3, 16), before: 660, after: 600 },
+    ]);
+  });
+
+  it('finds half-hour changes and changes at midnight', () => {
+    expect(clockChanges('Australia/Lord_Howe', Date.UTC(2027, 3, 1), Date.UTC(2027, 3, 10))).toEqual([
+      { at: Date.UTC(2027, 3, 3, 15), before: 660, after: 630 },
+    ]);
+    expect(clockChanges('America/Santiago', Date.UTC(2027, 8, 1), Date.UTC(2027, 8, 10))).toEqual([
+      { at: Date.UTC(2027, 8, 5, 4), before: -240, after: -180 },
+    ]);
+  });
+
+  it('finds nothing where the clocks never change', () => {
+    expect(clockChanges('Pacific/Honolulu', Date.UTC(2027, 0, 1), Date.UTC(2028, 0, 1))).toEqual([]);
+    expect(clockChanges('UTC', Date.UTC(2027, 0, 1), Date.UTC(2028, 0, 1))).toEqual([]);
+  });
+
+  it('points out a change from six days before until the end of its day', () => {
+    const sydney = Date.UTC(2027, 3, 3, 16);
+    // Monday 29 March in Sydney (six days before): yes. Sunday 28 March (seven days): not yet.
+    expect(clockChangeNear('Australia/Sydney', Date.UTC(2027, 2, 29, 0, 30))?.at).toBe(sydney);
+    expect(clockChangeNear('Australia/Sydney', Date.UTC(2027, 2, 28, 0, 30))).toBeNull();
+    // On the day, after it happened (10:00 am): still. The next day: gone.
+    expect(clockChangeNear('Australia/Sydney', Date.UTC(2027, 3, 4, 0))?.at).toBe(sydney);
+    expect(clockChangeNear('Australia/Sydney', Date.UTC(2027, 3, 5, 0))).toBeNull();
+    expect(clockChangeNear('Pacific/Honolulu', Date.UTC(2027, 2, 12))).toBeNull();
+  });
+});
+
+describe('day names', () => {
+  const mon: YMD = { y: 2027, m: 3, d: 29 };
+  it('says today, tomorrow or yesterday, else the weekday', () => {
+    expect(dayName(mon, mon)).toBe('Today');
+    expect(dayName(addDays(mon, 1), mon)).toBe('Tomorrow');
+    expect(dayName(addDays(mon, -1), mon)).toBe('Yesterday');
+    expect(dayName(addDays(mon, 2), mon)).toBe('Wednesday');
+    expect(dayName({ y: 2028, m: 1, d: 1 }, { y: 2027, m: 12, d: 31 })).toBe('Tomorrow');
   });
 });

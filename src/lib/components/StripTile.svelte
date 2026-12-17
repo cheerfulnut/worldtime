@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { House, Moon, Sun, Sunrise, Sunset } from '@lucide/svelte';
+  import { CalendarHeart, ClockArrowDown, ClockArrowUp, House, Moon, Sun, Sunrise, Sunset } from '@lucide/svelte';
   import WeatherIcon from './WeatherIcon.svelte';
   import { PHASE_LABEL } from '../sun';
   import type { TileSky } from '../sky';
+  import type { ClockNotice } from '../notices';
   import { ATTRIBUTION, type ShownWeather } from '../weather';
 
   interface Props {
@@ -17,6 +18,12 @@
     sky: TileSky;
     /** The weather there at the time shown: its icon replaces the part-of-day icon, temperature beneath. */
     weather?: ShownWeather | null;
+    /** "Today: high 77°, low 64°", for the tooltip. */
+    range?: string | null;
+    /** "Easter Monday, a public holiday": that day is a public holiday there. */
+    holiday?: string | null;
+    /** Clocks changing there within the week. */
+    clockChange?: ClockNotice | null;
   }
   let {
     name,
@@ -27,6 +34,9 @@
     isHome = false,
     sky,
     weather = null,
+    range = null,
+    holiday = null,
+    clockChange = null,
   }: Props = $props();
 
   const ICONS = { night: Moon, dawn: Sunrise, morning: Sun, midday: Sun, afternoon: Sun, evening: Sunset };
@@ -35,7 +45,15 @@
   // A soft sheen over the slice of sky, so the tile reads as a little glass pane.
   const background = $derived(`linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0) 55%), ${sky.bg}`);
   const tooltip = $derived(
-    [name, subtitle, weather?.label ?? phase].filter(Boolean).join(' · ') + (weather ? `\n${ATTRIBUTION}` : ''),
+    [
+      [name, subtitle, weather?.label ?? phase].filter(Boolean).join(' · '),
+      weather && range,
+      holiday,
+      ...(clockChange?.lines ?? []),
+      weather && ATTRIBUTION,
+    ]
+      .filter(Boolean)
+      .join('\n'),
   );
 </script>
 
@@ -57,10 +75,22 @@
     <span class="icon" role="img" aria-label={phase}><Icon size={17} strokeWidth={2.1} /></span>
   {/if}
   <span class="txt">
-    <span class="name">{#if isHome}<House size={10} strokeWidth={2.8} />{/if}{name}</span>
+    <span class="name">
+      <span class="label">{#if isHome}<House size={10} strokeWidth={2.8} />{/if}{name}</span>
+      {#if holiday}<em class="chip holiday"><CalendarHeart size={10} strokeWidth={2.4} aria-hidden="true" />Holiday</em>{/if}
+    </span>
     <span class="time">
       {time.main}{#if time.period}<small>{time.period}</small>{/if}
-      {#if dayTag}<em class:prev={dayPrev}>{dayTag}</em>{/if}
+      {#if dayTag}<em class="day" class:prev={dayPrev}>{dayTag}</em>{/if}
+      {#if clockChange}
+        <em class="chip clock">
+          {#if clockChange.forward}<ClockArrowUp size={10.5} strokeWidth={2.4} aria-hidden="true" />{:else}<ClockArrowDown
+              size={10.5}
+              strokeWidth={2.4}
+              aria-hidden="true"
+            />{/if}{clockChange.short}
+        </em>
+      {/if}
     </span>
   </span>
 </div>
@@ -130,17 +160,24 @@
   .name {
     display: flex;
     align-items: center;
-    gap: 0.2rem;
+    gap: 0.3rem;
     font-size: 0.64rem;
     font-weight: 650;
     letter-spacing: 0.05em;
     text-transform: uppercase;
+  }
+  .name .label {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
     opacity: 0.85;
   }
-  .home .name {
+  .home .name .label {
     opacity: 1;
   }
   .time {
+    display: flex;
+    align-items: baseline;
     font-size: 1.08rem;
     font-weight: 650;
     letter-spacing: -0.015em;
@@ -152,20 +189,41 @@
     margin-left: 0.1rem;
     opacity: 0.8;
   }
-  /* "MON" / "SAT": a little label in the app's own colours, readable on any sky. */
-  .time em {
+  /* "MON" / "SAT", "+1h Sun", "Holiday": little labels in the app's own colours, readable on any sky. */
+  em {
     font-style: normal;
-    font-size: 0.6rem;
     font-weight: 700;
-    margin-left: 0.3rem;
-    padding: 0.06rem 0.26rem;
+    letter-spacing: 0;
+    text-transform: none;
+    line-height: 1.2;
     border-radius: 4px;
-    vertical-align: 0.12rem;
-    color: var(--next);
     background: var(--strip-bg);
     text-shadow: none;
   }
-  .time em.prev {
+  .time em {
+    align-self: center;
+    font-size: 0.6rem;
+    margin-left: 0.3rem;
+    padding: 0.06rem 0.26rem;
+  }
+  .time em.day {
+    color: var(--next);
+  }
+  .time em.day.prev {
     color: var(--prev);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.16rem;
+  }
+  .time .chip.clock {
+    padding: 0.06rem 0.28rem 0.06rem 0.22rem;
+    color: var(--accent);
+  }
+  .chip.holiday {
+    font-size: 0.58rem;
+    padding: 0.05rem 0.28rem 0.05rem 0.22rem;
+    color: var(--holiday);
   }
 </style>

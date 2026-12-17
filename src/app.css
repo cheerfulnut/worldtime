@@ -31,6 +31,7 @@
   --home: rgba(90, 87, 214, 0.055);
   --prev: #2f6fd8;
   --next: #c9651c;
+  --holiday: #b4456a;
   --danger: #d94b4b;
   --input: rgba(255, 255, 255, 0.92);
   --shadow: 0 1px 2px rgba(20, 24, 50, 0.04), 0 10px 32px rgba(20, 24, 50, 0.07);
@@ -60,6 +61,7 @@
   --home: rgba(142, 139, 255, 0.07);
   --prev: #7fa9ff;
   --next: #ffad6b;
+  --holiday: #ff8fb3;
   --danger: #ff7a7a;
   --input: rgba(255, 255, 255, 0.06);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 36px rgba(0, 0, 0, 0.35);

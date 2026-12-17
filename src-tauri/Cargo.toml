@@ -1,6 +1,6 @@
 [package]
 name = "worldtime"
-version = "0.5.1"
+version = "0.6.0"
 description = "World clock with a time-scrubbing timeline"
 edition = "2021"
 

@@ -1,7 +1,7 @@
 {
   "name": "worldtime",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -21,7 +21,8 @@
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-process": "^2.4.0",
     "@tauri-apps/plugin-updater": "^2.14.1",
-    "@tauri-apps/plugin-window-state": "^2.5.1"
+    "@tauri-apps/plugin-window-state": "^2.5.1",
+    "date-holidays": "4.0.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.3",

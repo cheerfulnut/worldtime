@@ -4,12 +4,26 @@
   import { ArrowDownToLine, Maximize2, RotateCcw } from '@lucide/svelte';
   import StripTile from './StripTile.svelte';
   import { clock, homePlace, isDark, orderedPlaces, settings, ui } from '../store.svelte';
-  import { DAY, HOUR, MINUTE, WEEKDAYS, compareYMD, formatRelative, formatTime, zonedParts } from '../time';
+  import {
+    DAY,
+    HOUR,
+    MINUTE,
+    WEEKDAYS,
+    addDays,
+    compareYMD,
+    dayName,
+    formatRelative,
+    formatTime,
+    zonedMidnight,
+    zonedParts,
+  } from '../time';
   import { sunAt } from '../sun';
   import { tileSky } from '../sky';
   import { placeCoords } from '../ribbon';
-  import { ATTRIBUTION, ATTRIBUTION_URL, conditionsAt, showConditions } from '../weather';
+  import { ATTRIBUTION, ATTRIBUTION_URL, conditionsAt, rangeOver, rangeText, showConditions } from '../weather';
   import { forecastFor } from '../weather.svelte';
+  import { clockNotice, holidayText } from '../notices';
+  import { holidaysFor } from '../holidays.svelte';
   import { devParams, inTauri, openUrl, quitApp, setMode, win } from '../platform';
   import { orderItems, popupMenu, separator } from '../menus';
   import { applyUpdate, startUpdateChecks } from '../updates';
@@ -35,7 +49,10 @@
     orderedPlaces().map((place) => {
       const p = zonedParts(place.tz, display);
       const [lat, lon] = placeCoords(place.tz, place.lat, place.lon, display);
-      const wx = settings.weather ? conditionsAt(forecastFor(place), display, clock.now) : null;
+      const forecast = settings.weather ? forecastFor(place) : null;
+      const wx = conditionsAt(forecast, display, clock.now);
+      // The high and low for the whole of the day on show there.
+      const range = wx && rangeOver(forecast, zonedMidnight(place.tz, p), zonedMidnight(place.tz, addDays(p, 1)), clock.now);
       return {
         place,
         isHome: place.id === home.id,
@@ -44,6 +61,9 @@
         weekday: WEEKDAYS[p.wd],
         sky: tileSky((t) => sunAt(t, lat, lon), display, dark, settings.palette),
         weather: wx && showConditions(wx, settings.tempUnit),
+        range: range && rangeText(range, settings.tempUnit, dayName(p, zonedParts(place.tz, clock.now))),
+        holiday: holidayText(holidaysFor(place, display)),
+        clockChange: clockNotice(place, home, display, settings.hour12),
       };
     }),
   );
@@ -143,6 +163,9 @@
           isHome={c.isHome}
           sky={c.sky}
           weather={c.weather}
+          range={c.range}
+          holiday={c.holiday}
+          clockChange={c.clockChange}
         />
       {/each}
     </div>
@@ -195,6 +218,9 @@
     gap: 0.3rem;
     min-width: 0;
     overflow: hidden;
+    /* Room inside the clipping for the home tile's outline, without moving anything. */
+    padding: 0.25rem;
+    margin: -0.25rem;
   }
   .tiles > :global(*) {
     flex: none;

@@ -38,11 +38,14 @@ WorldTime keeps itself up to date. When a new version is ready, an **Update** bu
 
 **Sort places.** Right-click anywhere in the list, or click ⇅ next to the search box, and choose **Sort west to east** or **Sort east to west**. The list stays sorted as you add places and as clocks change for daylight saving. **Keep my own order** puts your arrangement back. The same choice is under **Places** in Settings, and in the strip's right-click menu.
 
-**Weather.** Each place shows its weather beside the clock: an icon, the temperature, and the chance of rain when it's worth knowing. Point at a later hour and it shows the forecast for then (up to about a week ahead). Select a stretch of time and it shows the temperature range and the wettest weather expected across it. Hover over the weather for a description. Places without a location, such as UTC, show none.
+**Weather.** Each place shows its weather beside the clock: an icon, the temperature, and the chance of rain when it's worth knowing. Point at a later hour and it shows the forecast for then (up to about a week ahead). Select a stretch of time and it shows the temperature range and the wettest weather expected across it. Hover over the weather for a description, including what it feels like when that's noticeably warmer or colder. Places without a location, such as UTC, show none.
 
 **The strip.** Click **Strip** at the top, or press **Ctrl + Alt + T** from any app.
 
 - Each tile is colored like the sky there right now, shading from a little before to a little after, so you can see dawn or dusk arriving. A small icon shows the weather, with the temperature underneath. On a clear day it names the part of the day instead: sunrise, sun, sunset or moon.
+- **Clocks changing soon.** In the week before a place's clocks change for daylight saving, its tile says so next to the time: **+1h Sun** means they go forward an hour on Sunday, **−1h Sun** back. On the day itself it says **today**. Hover over the tile for the exact time, and how far ahead or behind your home place it will be afterwards.
+- **Public holidays.** On a public holiday there, the tile shows **Holiday** next to the name. Hover over it for which one. State holidays count too where the holiday data has them (Mardi Gras in Louisiana, Prince Kūhiō Day in Hawaii).
+- Hover over a tile for more: the day's high and low, what the weather feels like, and the holiday or clock change in words.
 - Drag the strip anywhere, including onto another monitor. It remembers where you left it.
 - Scroll over it to peek up to a week ahead or back. The weather follows, showing the forecast.
 - Double-click it to open the full view again.
@@ -92,6 +95,8 @@ npm run app:build   # local installer (without update signing)
 - `src/lib/sun.ts`, `src/lib/sky.ts`: the sun's position, the part of the day, and the color for every hour cell and strip tile, in ten palettes. Colors blend by the sun's height near sunrise and sunset and by how far through the day it is in between, all in OKLab. Lettering is chosen by measured WCAG contrast, and `sky.test.ts` checks every palette against real suns from 66°S to 66°N through the year.
 - `src/lib/catalog.ts`: offline place search over ~12,500 cities and common zone abbreviations.
 - `src/lib/weather.ts`, `src/lib/weather.svelte.ts`: weather from [Open-Meteo](https://open-meteo.com/). One request covers every place (current conditions plus hourly from two days back to a week ahead). The result is kept in `localStorage`, shared by both windows, and refreshed about every 30 minutes, well inside the free tier's limit of 10,000 calls a day. Open-Meteo's free API is for non-commercial use only.
+- `src/lib/notices.ts`: the strip's notices. Clock changes are found offline from the same `Intl` time-zone data (`clockChanges` in `time.ts`).
+- `src/lib/holidays.ts`, `src/lib/holidays.svelte.ts`: public holidays, worked out offline by [date-holidays](https://github.com/commenthol/date-holidays). A place's country and state come from the catalogued city nearest its coordinates, so a renamed place keeps its holidays. Both the holiday rules and the city list are large, so they load in the background after start-up. date-holidays' browser build expects the Temporal API, so it is given a small time-zone adapter built on `Intl` instead.
 - `src/lib/store.svelte.ts`: settings, saved per machine and kept in sync between the two windows. Sorting is applied when showing places, so your own order is kept underneath.
 - `src-tauri/src/lib.rs`: the desktop shell (two windows, tray icon, global shortcut, remembered positions, Start with Windows). It also opens the Save and Load dialogs for place lists itself, so the page never handles file paths.
 - `src-tauri/capabilities/`: what each window may ask the shell to do, kept to what that window uses.
@@ -109,11 +114,13 @@ GitHub Actions builds the installer, signs the update, and publishes a release. 
 
 The workflow signs updates with a private key held in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. Keep an offline backup of that key. If it is lost, installed copies can't verify new versions and need a one-time manual reinstall.
 
-### City and weather data
+### City, weather and holiday data
 
 `src/lib/data/cities.json` is generated by `scripts/build-cities.mjs` from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
 
 [Weather data by Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0). The app credits it in the full view's footer, in Settings, in the strip's tooltips and in the strip's right-click menu.
+
+Public holidays come from [date-holidays](https://github.com/commenthol/date-holidays) by commenthol and contributors: code under the ISC license, holiday data under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It is bundled unchanged.
 
 ## License
 

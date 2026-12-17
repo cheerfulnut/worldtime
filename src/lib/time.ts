@@ -7,6 +7,21 @@ export const DAY = 24 * HOUR;
 
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const LONG_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const LONG_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 export interface YMD {
   y: number;
@@ -97,6 +112,62 @@ export function zonedTimeOn(tz: string, date: YMD, minutes: number): number {
   return t - (offsetMinutes(tz, t) - offsetMinutes(tz, start)) * MINUTE;
 }
 
+// --- Clock changes (daylight saving starting or ending, or a zone changing its offset) ------------
+
+export interface ClockChange {
+  /** The first instant on the new offset (ms). */
+  at: number;
+  /** UTC offsets before and after, in minutes. */
+  before: number;
+  after: number;
+}
+
+/** No zone changes its clocks twice within this long, so checking at this step finds every change. */
+const CHANGE_STEP = 6 * HOUR;
+
+/** The clock changes in `tz` from `from` up to `to` (ms), to the minute. */
+export function clockChanges(tz: string, from: number, to: number): ClockChange[] {
+  const out: ClockChange[] = [];
+  let a = Math.floor(from / MINUTE);
+  const end = Math.ceil(to / MINUTE);
+  let offA = offsetMinutes(tz, a * MINUTE);
+  while (a < end) {
+    const b = Math.min(a + CHANGE_STEP / MINUTE, end);
+    const offB = offsetMinutes(tz, b * MINUTE);
+    if (offB !== offA) {
+      // Narrow it down to the minute: `lo` is still on the old offset, `hi` already on the new one.
+      let lo = a;
+      let hi = b;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (offsetMinutes(tz, mid * MINUTE) === offA) lo = mid;
+        else hi = mid;
+      }
+      out.push({ at: hi * MINUTE, before: offA, after: offsetMinutes(tz, hi * MINUTE) });
+    }
+    a = b;
+    offA = offB;
+  }
+  return out;
+}
+
+const nearbyCache = new Map<string, ClockChange | null>();
+
+/**
+ * A clock change in `tz` worth pointing out on the local day of instant `t`: one later that day or
+ * in the six days after (so its weekday alone says which day), or one earlier that same day.
+ */
+export function clockChangeNear(tz: string, t: number): ClockChange | null {
+  const day = ymdOf(tz, t);
+  const key = `${tz}|${day.y}-${day.m}-${day.d}`;
+  const hit = nearbyCache.get(key);
+  if (hit !== undefined) return hit;
+  const found = clockChanges(tz, zonedMidnight(tz, day), zonedMidnight(tz, addDays(day, 7)))[0] ?? null;
+  if (nearbyCache.size > 2_000) nearbyCache.clear();
+  nearbyCache.set(key, found);
+  return found;
+}
+
 export function ymdOf(tz: string, t: number): YMD {
   const p = zonedParts(tz, t);
   return { y: p.y, m: p.m, d: p.d };
@@ -149,6 +220,15 @@ export function formatHour(h: number, hour12: boolean): string {
 export function formatDate(p: YMD & { wd?: number }): string {
   const wd = p.wd ?? weekdayOf(p);
   return `${WEEKDAYS[wd]}, ${MONTHS[p.m - 1]} ${p.d}`;
+}
+
+/** "Today", "Tomorrow", "Yesterday", or else the weekday ("Thursday"): how `date` reads on `today`. */
+export function dayName(date: YMD, today: YMD): string {
+  const diff = Math.round((Date.UTC(date.y, date.m - 1, date.d) - Date.UTC(today.y, today.m - 1, today.d)) / DAY);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff === -1) return 'Yesterday';
+  return LONG_WEEKDAYS[weekdayOf(date)];
 }
 
 /** "in 5h 30m", "2h ago", "in 1d 3h", "now" */

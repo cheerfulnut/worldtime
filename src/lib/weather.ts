@@ -102,8 +102,8 @@ export function describeCode(code: number): CodeInfo {
 export interface Forecast {
   /** When it was fetched (ms). */
   at: number;
-  /** Conditions now (the source refreshes these every 15 minutes). */
-  now: { t: number; temp: number; code: number } | null;
+  /** Conditions now (the source refreshes these every 15 minutes). `feels` is °C, as `temp`. */
+  now: { t: number; temp: number; code: number; feels?: number } | null;
   /** Start of each hour (ms), hour by hour, from two days ago to about a week ahead. */
   times: number[];
   /** °C */
@@ -111,6 +111,8 @@ export interface Forecast {
   code: number[];
   /** Chance of rain or snow (%), where the source gives one. */
   pop: (number | null)[];
+  /** Feels-like temperature (°C), allowing for wind and humidity. Missing from data kept by older versions. */
+  feels?: (number | null)[];
 }
 
 export interface Conditions {
@@ -118,8 +120,16 @@ export interface Conditions {
   temp: number;
   code: number;
   pop: number | null;
+  /** Feels-like temperature (°C), where known. */
+  feels: number | null;
   /** From the hourly forecast (or recent history), not the latest report. */
   forecast: boolean;
+}
+
+/** The lowest and highest temperature over a day (°C). */
+export interface DayRange {
+  lo: number;
+  hi: number;
 }
 
 export interface SpanConditions {
@@ -163,10 +173,30 @@ export function conditionsAt(f: Forecast | null | undefined, t: number, now: num
   const i = hourIndex(f, t);
   const pop = i >= 0 ? f.pop[i] ?? null : null;
   if (f.now && Math.abs(t - now) <= NOW_WINDOW && now - f.now.t <= NOW_FRESH) {
-    return { temp: f.now.temp, code: f.now.code, pop, forecast: false };
+    return { temp: f.now.temp, code: f.now.code, pop, feels: f.now.feels ?? null, forecast: false };
   }
   if (i < 0) return null;
-  return { temp: f.temp[i], code: f.code[i], pop, forecast: true };
+  return { temp: f.temp[i], code: f.code[i], pop, feels: f.feels?.[i] ?? null, forecast: true };
+}
+
+/**
+ * The lowest and highest temperature from `a` to `b` (the instants a local day starts and ends).
+ * Null unless the forecast covers most of that day: a day cut short at either end of the forecast
+ * would give a misleading range.
+ */
+export function rangeOver(f: Forecast | null | undefined, a: number, b: number, now: number): DayRange | null {
+  if (!f || now - f.at > STALE_AFTER || b <= a) return null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  let hours = 0;
+  for (let i = 0; i < f.times.length; i++) {
+    const t = f.times[i];
+    if (t < a || t >= b) continue;
+    lo = Math.min(lo, f.temp[i]);
+    hi = Math.max(hi, f.temp[i]);
+    hours++;
+  }
+  return hours >= ((b - a) / HOUR) * 0.75 ? { lo, hi } : null;
 }
 
 /** The weather across [a, b): its most notable conditions, lowest and highest temperature. */
@@ -212,6 +242,17 @@ function popText(pop: number | null): string {
   return pop != null && pop >= POP_WORTH_SAYING ? ` · ${Math.round(pop)}% chance of rain or snow` : '';
 }
 
+/** A feels-like temperature is mentioned when it is at least this far from the real one (°F or °C, as shown). */
+const FEELS_WORTH_SAYING: Record<TempUnit, number> = { f: 3, c: 2 };
+
+const inUnit = (celsius: number, unit: TempUnit) => Math.round(unit === 'f' ? (celsius * 9) / 5 + 32 : celsius);
+
+/** ", feels like 91°" when it feels noticeably warmer or colder than it is, else "". */
+function feelsText(temp: number, feels: number | null, unit: TempUnit): string {
+  if (feels == null || Math.abs(inUnit(feels, unit) - inUnit(temp, unit)) < FEELS_WORTH_SAYING[unit]) return '';
+  return `, feels like ${formatTemp(feels, unit)}`;
+}
+
 export function showConditions(c: Conditions, unit: TempUnit): ShownWeather {
   const info = describeCode(c.code);
   const temp = formatTemp(c.temp, unit);
@@ -219,7 +260,7 @@ export function showConditions(c: Conditions, unit: TempUnit): ShownWeather {
   return {
     icon: info.icon,
     temp,
-    label: `${c.forecast ? 'Forecast: ' : ''}${info.label}, ${temp}${unit.toUpperCase()}${popText(c.pop)}`,
+    label: `${c.forecast ? 'Forecast: ' : ''}${info.label}, ${temp}${unit.toUpperCase()}${feelsText(c.temp, c.feels, unit)}${popText(c.pop)}`,
     wet: info.wet,
     pop,
   };
@@ -240,6 +281,11 @@ export function showSpan(c: SpanConditions, unit: TempUnit): ShownWeather {
   };
 }
 
+/** "Today: high 77°, low 64°" (`day` names the day: "Today", "Tomorrow", "Friday"...). */
+export function rangeText(r: DayRange, unit: TempUnit, day: string): string {
+  return `${day}: high ${formatTemp(r.hi, unit)}, low ${formatTemp(r.lo, unit)}`;
+}
+
 // --- Talking to Open-Meteo -------------------------------------------------------------------------
 
 export const FORECAST_ENDPOINT = 'https://api.open-meteo.com/v1/forecast';
@@ -257,8 +303,8 @@ export function forecastUrl(coords: readonly (readonly [number, number])[]): str
   const q = new URLSearchParams({
     latitude: coords.map(([lat]) => coord(lat)).join(','),
     longitude: coords.map(([, lon]) => coord(lon)).join(','),
-    current: 'temperature_2m,weather_code',
-    hourly: 'temperature_2m,weather_code,precipitation_probability',
+    current: 'temperature_2m,apparent_temperature,weather_code',
+    hourly: 'temperature_2m,apparent_temperature,weather_code,precipitation_probability',
     timeformat: 'unixtime',
     timezone: 'GMT',
     past_days: '2',
@@ -274,8 +320,9 @@ function parseOne(x: unknown, at: number): Forecast | null {
   const o = x as Record<string, any>;
   const h = o.hourly;
   if (!h || !Array.isArray(h.time) || !Array.isArray(h.temperature_2m) || !Array.isArray(h.weather_code)) return null;
-  const f: Forecast = { at, now: null, times: [], temp: [], code: [], pop: [] };
+  const f: Forecast = { at, now: null, times: [], temp: [], code: [], pop: [], feels: [] };
   const pops: unknown[] = Array.isArray(h.precipitation_probability) ? h.precipitation_probability : [];
+  const feels: unknown[] = Array.isArray(h.apparent_temperature) ? h.apparent_temperature : [];
   for (let i = 0; i < h.time.length; i++) {
     const t = h.time[i];
     const temp = h.temperature_2m[i];
@@ -287,10 +334,13 @@ function parseOne(x: unknown, at: number): Forecast | null {
     f.code.push(code);
     const pop = pops[i];
     f.pop.push(isNum(pop) ? pop : null);
+    const fl = feels[i];
+    f.feels!.push(isNum(fl) ? fl : null);
   }
   const c = o.current;
   if (c && isNum(c.time) && isNum(c.temperature_2m) && isNum(c.weather_code)) {
     f.now = { t: c.time * 1000, temp: c.temperature_2m, code: c.weather_code };
+    if (isNum(c.apparent_temperature)) f.now.feels = c.apparent_temperature;
   }
   return f.times.length || f.now ? f : null;
 }
@@ -312,10 +362,19 @@ export function sanitizeForecast(x: unknown): Forecast | null {
   const n = o.times.length;
   if (o.temp.length !== n || o.code.length !== n) return null;
   if (![o.times, o.temp, o.code].every((a) => (a as unknown[]).every(isNum))) return null;
-  const pop = Array.isArray(o.pop) && o.pop.length === n ? o.pop.map((p) => (isNum(p) ? p : null)) : Array(n).fill(null);
+  const optional = (a: unknown) => (Array.isArray(a) && a.length === n ? a.map((v) => (isNum(v) ? v : null)) : Array(n).fill(null));
   const nw = o.now as Record<string, unknown> | null;
-  const now = nw && isNum(nw.t) && isNum(nw.temp) && isNum(nw.code) ? { t: nw.t, temp: nw.temp, code: nw.code } : null;
-  return { at: o.at, now, times: o.times as number[], temp: o.temp as number[], code: o.code as number[], pop };
+  const now: Forecast['now'] = nw && isNum(nw.t) && isNum(nw.temp) && isNum(nw.code) ? { t: nw.t, temp: nw.temp, code: nw.code } : null;
+  if (now && nw && isNum(nw.feels)) now.feels = nw.feels;
+  return {
+    at: o.at,
+    now,
+    times: o.times as number[],
+    temp: o.temp as number[],
+    code: o.code as number[],
+    pop: optional(o.pop),
+    feels: optional(o.feels),
+  };
 }
 
 // --- Demo weather for previews --------------------------------------------------------------------
@@ -327,7 +386,7 @@ export function demoForecast(lat: number, lon: number, around: number): Forecast
   const base = 29 - Math.abs(lat) * 0.42;
   const seed = Math.abs(Math.round(lat * 7 + lon * 13));
   const pattern = [0, 1, 2, 3, 61, 3, 2, 80, 2, 45, 63, 1, 95, 2, 71, 0];
-  const f: Forecast = { at: around, now: null, times: [], temp: [], code: [], pop: [] };
+  const f: Forecast = { at: around, now: null, times: [], temp: [], code: [], pop: [], feels: [] };
   for (let i = 0; i < 240; i++) {
     const t = start + i * HOUR;
     const solarHour = (((t / HOUR + lon / 15) % 24) + 24) % 24;
@@ -335,8 +394,11 @@ export function demoForecast(lat: number, lon: number, around: number): Forecast
     let code = pattern[(seed + Math.floor(i / 5)) % pattern.length];
     // Snow only where it's cold enough.
     if (code === 71 && base > 6) code = 63;
+    const temp = Math.round((base + swing) * 10) / 10;
     f.times.push(t);
-    f.temp.push(Math.round((base + swing) * 10) / 10);
+    f.temp.push(temp);
+    // Muggy heat feels hotter, and cold feels colder in the wind.
+    f.feels!.push(Math.round((temp > 24 ? temp + (temp - 24) * 0.8 : temp < 10 ? temp - (10 - temp) * 0.4 : temp) * 10) / 10);
     f.code.push(code);
     f.pop.push(describeCode(code).wet ? 40 + ((seed + i) % 5) * 10 : (seed + i) % 3 === 0 ? 10 : 0);
   }

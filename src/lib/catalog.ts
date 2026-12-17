@@ -73,6 +73,8 @@ interface Indexed {
   nameWords: string[];
   regionWords: string[];
   regionAbbr: string;
+  /** The state, province or prefecture, as named in the data ("Texas", "New South Wales"). */
+  region: string;
   countryWords: string[];
   cc: string;
   zoneAbbrs: string[];
@@ -93,6 +95,7 @@ export function buildIndex(data: CitiesData): Indexed[] {
       nameWords: n.split(' '),
       regionWords: [],
       regionAbbr: '',
+      region: '',
       countryWords: normalize(subtitle).split(' '),
       cc: '',
       zoneAbbrs: abbrs.split(' '),
@@ -118,6 +121,7 @@ export function buildIndex(data: CitiesData): Indexed[] {
       nameWords: n.split(' '),
       regionWords: normalize(regionName).split(' ').filter(Boolean),
       regionAbbr: regionAbbr.toLowerCase(),
+      region: regionName,
       countryWords: normalize(country).split(' '),
       cc: cc.toLowerCase(),
       zoneAbbrs: [],
@@ -141,6 +145,42 @@ export function ensureCatalog(): Promise<void> {
     },
   );
   return loading;
+}
+
+const ZONE_NAMES = new Set(ZONES.map((z) => z[1]));
+
+/** A time zone from the list above ("Eastern Time", "UTC") rather than a place on the map. */
+export function isZoneName(name: string): boolean {
+  return ZONE_NAMES.has(name);
+}
+
+/** Further than this from any city in the catalog, a point isn't placed in a country. */
+const NEAREST_MAX_KM = 100;
+
+/**
+ * The country (ISO code) and region (state, province...) of the catalogued city nearest a point, so
+ * a place can be placed without trusting its name, which may have been changed. Needs the catalog
+ * loaded (ensureCatalog); null before that, or out at sea.
+ */
+export function nearestCity(lat: number, lon: number): { cc: string; region: string; regionAbbr: string } | null {
+  if (!index) return null;
+  // Close enough to flat over 100 km: degrees of longitude shrink towards the poles.
+  const squeeze = Math.cos((lat * Math.PI) / 180);
+  let best: Indexed | null = null;
+  let bestD = Infinity;
+  for (const it of index) {
+    if (it.e.kind !== 'city' || it.e.lat == null || it.e.lon == null) continue;
+    const dLat = it.e.lat - lat;
+    let dLon = Math.abs(it.e.lon - lon);
+    if (dLon > 180) dLon = 360 - dLon;
+    const d = dLat * dLat + (dLon * squeeze) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = it;
+    }
+  }
+  if (!best || Math.sqrt(bestD) * 111.2 > NEAREST_MAX_KM) return null;
+  return { cc: best.cc.toUpperCase(), region: best.region, regionAbbr: best.regionAbbr.toUpperCase() };
 }
 
 function tokenScore(it: Indexed, tok: string): number {

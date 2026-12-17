@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import data from './data/cities.json';
-import { normalize, search, setCatalog } from './catalog';
+import { isZoneName, nearestCity, normalize, search, setCatalog } from './catalog';
 
 beforeAll(() => {
   setCatalog(data as unknown as Parameters<typeof setCatalog>[0]);
@@ -49,5 +49,25 @@ describe('typing without special letters', () => {
   it('finds places by their IANA time zone name', () => {
     expect(search('Asia/Tokyo')[0]?.tz).toBe('Asia/Tokyo');
     expect(search('America/New_York')[0]?.tz).toBe('America/New_York');
+  });
+});
+
+describe('placing a point on the map', () => {
+  it('finds the country and state of the nearest city', () => {
+    expect(nearestCity(30.45, -91.19)).toEqual({ cc: 'US', region: 'Louisiana', regionAbbr: 'LA' });
+    expect(nearestCity(21.31, -157.86)).toMatchObject({ cc: 'US', regionAbbr: 'HI' });
+    expect(nearestCity(-33.87, 151.21)).toMatchObject({ cc: 'AU', region: 'New South Wales' });
+    expect(nearestCity(1.29, 103.85)?.cc).toBe('SG');
+    expect(nearestCity(35.69, 139.69)?.cc).toBe('JP');
+  });
+
+  it('places nothing far out at sea', () => {
+    expect(nearestCity(0, -140)).toBeNull();
+  });
+
+  it('tells time zones from places', () => {
+    expect(isZoneName('Eastern Time')).toBe(true);
+    expect(isZoneName('UTC')).toBe(true);
+    expect(isZoneName('Austin')).toBe(false);
   });
 });

@@ -9,6 +9,8 @@ import {
   describeCode,
   formatTemp,
   forecastUrl,
+  rangeOver,
+  rangeText,
   parseForecasts,
   sanitizeForecast,
   showConditions,
@@ -118,7 +120,7 @@ describe('the weather at an instant', () => {
   const now = T0 + 2 * HOUR + 20 * MINUTE;
 
   it('uses the latest report for now', () => {
-    expect(conditionsAt(f, now, now)).toEqual({ temp: 21.7, code: 51, pop: 10, forecast: false });
+    expect(conditionsAt(f, now, now)).toEqual({ temp: 21.7, code: 51, pop: 10, feels: null, forecast: false });
   });
 
   it('uses the nearest forecast hour for other times', () => {
@@ -153,13 +155,13 @@ describe('the weather across a stretch of time', () => {
 
 describe('wording', () => {
   it('describes conditions for tooltips', () => {
-    const w = showConditions({ temp: 22.2, code: 61, pop: 40, forecast: true }, 'f');
+    const w = showConditions({ temp: 22.2, code: 61, pop: 40, feels: null, forecast: true }, 'f');
     expect(w).toMatchObject({ icon: 'rain', temp: '72°', wet: true, pop: 40 });
     expect(w.label).toBe('Forecast: Light rain, 72°F · 40% chance of rain or snow');
   });
 
   it('leaves out small chances of rain', () => {
-    const w = showConditions({ temp: 30, code: 0, pop: 10, forecast: false }, 'c');
+    const w = showConditions({ temp: 30, code: 0, pop: 10, feels: null, forecast: false }, 'c');
     expect(w.pop).toBeNull();
     expect(w.label).toBe('Clear, 30°C');
   });
@@ -231,5 +233,73 @@ describe('small formatting details', () => {
   it('never keys or asks for "-0.00"', () => {
     expect(coordKey(-0.001, 0.001)).toBe('0.00,0.00');
     expect(new URL(forecastUrl([[-0.001, -0.004]])).searchParams.get('latitude')).toBe('0.00');
+  });
+});
+
+describe('feels-like temperatures', () => {
+  const withFeels = () =>
+    sample({
+      current: { time: T0 / 1000 + 2 * 3600 + 900, interval: 900, temperature_2m: 28, apparent_temperature: 33.1, weather_code: 2 },
+      hourly: {
+        time: [0, 1, 2].map((h) => T0 / 1000 + h * 3600),
+        temperature_2m: [27, 28, 29],
+        apparent_temperature: [27.5, null, 35],
+        weather_code: [2, 2, 2],
+      },
+    });
+
+  it('asks for them', () => {
+    const url = new URL(forecastUrl([[21.31, -157.86]]));
+    expect(url.searchParams.get('current')).toContain('apparent_temperature');
+    expect(url.searchParams.get('hourly')).toContain('apparent_temperature');
+  });
+
+  it('reads them, now and hour by hour, and keeps them through storage', () => {
+    const f = parseForecasts(withFeels(), 1, T0)[0]!;
+    expect(f.now?.feels).toBe(33.1);
+    expect(f.feels).toEqual([27.5, null, 35]);
+    expect(sanitizeForecast(JSON.parse(JSON.stringify(f)))).toEqual(f);
+    expect(conditionsAt(f, T0 + 2 * HOUR + 15 * MINUTE, T0 + 2 * HOUR + 15 * MINUTE)?.feels).toBe(33.1);
+    expect(conditionsAt(f, T0 + 2 * HOUR, T0 + 5 * HOUR)?.feels).toBe(35);
+  });
+
+  it('copes with data stored before feels-like was asked for', () => {
+    const old = sanitizeForecast({ at: T0, now: { t: T0, temp: 20, code: 0 }, times: [T0], temp: [20], code: [0], pop: [null] });
+    expect(old?.feels).toEqual([null]);
+    expect(conditionsAt(old, T0, T0)?.feels).toBeNull();
+  });
+
+  it('mentions them only when they differ enough', () => {
+    const c = { temp: 28, code: 2, pop: null, forecast: false };
+    expect(showConditions({ ...c, feels: 33 }, 'f').label).toBe('Partly cloudy, 82°F, feels like 91°');
+    expect(showConditions({ ...c, feels: 29.5 }, 'f').label).toBe('Partly cloudy, 82°F, feels like 85°');
+    expect(showConditions({ ...c, feels: 29 }, 'f').label).toBe('Partly cloudy, 82°F');
+    expect(showConditions({ ...c, feels: 30 }, 'c').label).toBe('Partly cloudy, 28°C, feels like 30°');
+    expect(showConditions({ ...c, feels: 29 }, 'c').label).toBe('Partly cloudy, 28°C');
+    expect(showConditions({ ...c, feels: -4, temp: 2 }, 'c').label).toBe('Partly cloudy, 2°C, feels like −4°');
+  });
+});
+
+describe('the high and low for a day', () => {
+  const day = (hours: number, start = T0): Forecast => ({
+    at: T0,
+    now: null,
+    times: Array.from({ length: hours }, (_, i) => start + i * HOUR),
+    temp: Array.from({ length: hours }, (_, i) => 10 + Math.sin(i / 4) * 5),
+    code: Array(hours).fill(0),
+    pop: Array(hours).fill(null),
+  });
+
+  it('takes the lowest and highest hour of the day', () => {
+    const r = rangeOver(day(48), T0, T0 + 24 * HOUR, T0);
+    expect(r?.hi).toBeCloseTo(15, 1);
+    expect(r?.lo).toBeCloseTo(5, 1);
+    expect(rangeText({ lo: 17.8, hi: 25 }, 'f', 'Today')).toBe('Today: high 77°, low 64°');
+  });
+
+  it('gives no range for a day the forecast only partly covers', () => {
+    expect(rangeOver(day(12), T0, T0 + 24 * HOUR, T0)).toBeNull();
+    expect(rangeOver(day(20), T0, T0 + 24 * HOUR, T0)).not.toBeNull();
+    expect(rangeOver(day(48), T0, T0 + 24 * HOUR, T0 + STALE_AFTER + HOUR)).toBeNull();
   });
 });
