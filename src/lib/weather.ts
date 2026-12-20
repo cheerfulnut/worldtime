@@ -4,7 +4,18 @@
 
 import { HOUR, MINUTE } from './time';
 
-export type TempUnit = 'f' | 'c';
+type Scale = 'f' | 'c';
+/** How temperatures are shown: in °F, in °C, or in both with the main one first. */
+export type TempUnit = Scale | 'fc' | 'cf';
+
+export function isTempUnit(v: unknown): v is TempUnit {
+  return v === 'f' || v === 'c' || v === 'fc' || v === 'cf';
+}
+
+/** The units to show: the main one, and the other where both are wanted. */
+const scalesOf = (unit: TempUnit) => [...unit] as [Scale, Scale?];
+/** Whether temperatures take up two lines. */
+export const showsBothUnits = (unit: TempUnit) => unit.length > 1;
 
 export const ATTRIBUTION = 'Weather data by Open-Meteo.com';
 export const ATTRIBUTION_URL = 'https://open-meteo.com/';
@@ -13,7 +24,7 @@ export const ATTRIBUTION_URL = 'https://open-meteo.com/';
 const FAHRENHEIT_REGIONS = new Set(['US', 'PR', 'GU', 'VI', 'AS', 'MP', 'UM', 'LR', 'MM', 'BS', 'BZ', 'KY', 'PW', 'FM', 'MH']);
 
 /** °F for US-style locales, °C everywhere else. */
-export function defaultTempUnit(locale: string): TempUnit {
+export function defaultTempUnit(locale: string): Scale {
   let region: string | undefined;
   try {
     region = new Intl.Locale(locale).maximize().region;
@@ -23,8 +34,10 @@ export function defaultTempUnit(locale: string): TempUnit {
   return region && FAHRENHEIT_REGIONS.has(region.toUpperCase()) ? 'f' : 'c';
 }
 
-export function formatTemp(celsius: number, unit: TempUnit): string {
-  const v = Math.round(unit === 'f' ? (celsius * 9) / 5 + 32 : celsius);
+const inScale = (celsius: number, scale: Scale) => Math.round(scale === 'f' ? (celsius * 9) / 5 + 32 : celsius);
+
+export function formatTemp(celsius: number, scale: Scale): string {
+  const v = inScale(celsius, scale);
   // A true minus sign reads better than a hyphen, above all in a range ("−5–−1°"). (`|| 0` turns -0 into 0.)
   return `${v < 0 ? `−${-v}` : v || 0}°`;
 }
@@ -225,8 +238,10 @@ export function conditionsOver(f: Forecast | null | undefined, a: number, b: num
 /** Weather ready to show: an icon, a short temperature and a sentence for tooltips and screen readers. */
 export interface ShownWeather {
   icon: WeatherIcon;
-  /** "72°", or "64–71°" across a stretch of time */
+  /** "72°", or "64–71°" across a stretch of time. With both units, the first: "72°F". */
   temp: string;
+  /** With both units, the second: "22°C". Otherwise null. */
+  alt: string | null;
   /** "Light rain, 72°F · 40% chance of rain" */
   label: string;
   /** Rain, snow or storms. */
@@ -243,24 +258,42 @@ function popText(pop: number | null): string {
 }
 
 /** A feels-like temperature is mentioned when it is at least this far from the real one (°F or °C, as shown). */
-const FEELS_WORTH_SAYING: Record<TempUnit, number> = { f: 3, c: 2 };
+const FEELS_WORTH_SAYING: Record<Scale, number> = { f: 3, c: 2 };
 
-const inUnit = (celsius: number, unit: TempUnit) => Math.round(unit === 'f' ? (celsius * 9) / 5 + 32 : celsius);
+/** For display: `temp`, and `alt` when both units are shown (each then says which it is). */
+function shownTemps(unit: TempUnit, text: (scale: Scale) => string): Pick<ShownWeather, 'temp' | 'alt'> {
+  const [main, other] = scalesOf(unit);
+  const named = (s: Scale) => text(s) + s.toUpperCase();
+  return other ? { temp: named(main), alt: named(other) } : { temp: text(main), alt: null };
+}
+
+/** For a sentence: "72°F", or "72°F (22°C)". */
+function sayTemps(unit: TempUnit, text: (scale: Scale) => string): string {
+  const [main, other] = scalesOf(unit).map((s) => s && text(s) + s.toUpperCase());
+  return other ? `${main} (${other})` : main!;
+}
+
+/** The same where one unit needs no letter: "72°", or "72°F (22°C)". */
+function sayTemp(unit: TempUnit, celsius: number): string {
+  const text = (s: Scale) => formatTemp(celsius, s);
+  return showsBothUnits(unit) ? sayTemps(unit, text) : text(scalesOf(unit)[0]);
+}
 
 /** ", feels like 91°" when it feels noticeably warmer or colder than it is, else "". */
 function feelsText(temp: number, feels: number | null, unit: TempUnit): string {
-  if (feels == null || Math.abs(inUnit(feels, unit) - inUnit(temp, unit)) < FEELS_WORTH_SAYING[unit]) return '';
-  return `, feels like ${formatTemp(feels, unit)}`;
+  const [scale] = scalesOf(unit);
+  if (feels == null || Math.abs(inScale(feels, scale) - inScale(temp, scale)) < FEELS_WORTH_SAYING[scale]) return '';
+  return `, feels like ${sayTemp(unit, feels)}`;
 }
 
 export function showConditions(c: Conditions, unit: TempUnit): ShownWeather {
   const info = describeCode(c.code);
-  const temp = formatTemp(c.temp, unit);
+  const temp = (s: Scale) => formatTemp(c.temp, s);
   const pop = c.pop != null && c.pop >= POP_WORTH_SAYING ? Math.round(c.pop) : null;
   return {
     icon: info.icon,
-    temp,
-    label: `${c.forecast ? 'Forecast: ' : ''}${info.label}, ${temp}${unit.toUpperCase()}${feelsText(c.temp, c.feels, unit)}${popText(c.pop)}`,
+    ...shownTemps(unit, temp),
+    label: `${c.forecast ? 'Forecast: ' : ''}${info.label}, ${sayTemps(unit, temp)}${feelsText(c.temp, c.feels, unit)}${popText(c.pop)}`,
     wet: info.wet,
     pop,
   };
@@ -268,22 +301,23 @@ export function showConditions(c: Conditions, unit: TempUnit): ShownWeather {
 
 export function showSpan(c: SpanConditions, unit: TempUnit): ShownWeather {
   const info = describeCode(c.code);
-  const lo = formatTemp(c.lo, unit);
-  const hi = formatTemp(c.hi, unit);
-  const temp = lo === hi ? hi : `${lo.slice(0, -1)}–${hi}`;
+  const range = (between: (lo: string, hi: string) => string) => (s: Scale) => {
+    const [lo, hi] = [formatTemp(c.lo, s), formatTemp(c.hi, s)];
+    return lo === hi ? hi : between(lo, hi);
+  };
   const pop = c.pop != null && c.pop >= POP_WORTH_SAYING ? Math.round(c.pop) : null;
   return {
     icon: info.icon,
-    temp,
-    label: `${info.label}${info.wet ? ' at times' : ''}, ${lo === hi ? hi : `${lo} to ${hi}`}${unit.toUpperCase()}${popText(c.pop)}`,
+    ...shownTemps(unit, range((lo, hi) => `${lo.slice(0, -1)}–${hi}`)),
+    label: `${info.label}${info.wet ? ' at times' : ''}, ${sayTemps(unit, range((lo, hi) => `${lo} to ${hi}`))}${popText(c.pop)}`,
     wet: info.wet,
     pop,
   };
 }
 
-/** "Today: high 77°, low 64°" (`day` names the day: "Today", "Tomorrow", "Friday"...). */
-export function rangeText(r: DayRange, unit: TempUnit, day: string): string {
-  return `${day}: high ${formatTemp(r.hi, unit)}, low ${formatTemp(r.lo, unit)}`;
+/** "Today: high 77°, low 64°" */
+export function rangeText(r: DayRange, unit: TempUnit): string {
+  return `Today: high ${sayTemp(unit, r.hi)}, low ${sayTemp(unit, r.lo)}`;
 }
 
 // --- Talking to Open-Meteo -------------------------------------------------------------------------

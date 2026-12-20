@@ -222,15 +222,6 @@ export function formatDate(p: YMD & { wd?: number }): string {
   return `${WEEKDAYS[wd]}, ${MONTHS[p.m - 1]} ${p.d}`;
 }
 
-/** "Today", "Tomorrow", "Yesterday", or else the weekday ("Thursday"): how `date` reads on `today`. */
-export function dayName(date: YMD, today: YMD): string {
-  const diff = Math.round((Date.UTC(date.y, date.m - 1, date.d) - Date.UTC(today.y, today.m - 1, today.d)) / DAY);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
-  return LONG_WEEKDAYS[weekdayOf(date)];
-}
-
 /** "in 5h 30m", "2h ago", "in 1d 3h", "now" */
 export function formatRelative(diffMs: number): string {
   const total = Math.round(Math.abs(diffMs) / MINUTE);

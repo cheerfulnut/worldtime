@@ -23,7 +23,7 @@
     icon: WeatherIcon;
     /** Part of the day there: clear skies show the sun, moon, sunrise or sunset. */
     phase: Phase;
-    size?: number;
+    size?: number | string;
     strokeWidth?: number;
   }
   let { icon, phase, size = 17, strokeWidth = 2.1 }: Props = $props();

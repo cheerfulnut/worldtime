@@ -39,8 +39,8 @@
     zonedTimeOn,
     type YMD,
   } from '../time';
-  import { copyText, devParams, inTauri, openLink, setHotkey } from '../platform';
-  import { ATTRIBUTION, ATTRIBUTION_URL, conditionsAt, conditionsOver, showConditions, showSpan } from '../weather';
+  import { copyText, devParams, inTauri, onAppEvent, openLink, setHotkey } from '../platform';
+  import { ATTRIBUTION, ATTRIBUTION_URL, conditionsAt, conditionsOver, showConditions, showsBothUnits, showSpan } from '../weather';
   import { forecastFor } from '../weather.svelte';
   import type { Place } from '../places';
   import { startUpdateChecks } from '../updates';
@@ -396,6 +396,8 @@
     const wheel = (e: WheelEvent) => onWheel(e);
     rowsEl.addEventListener('wheel', wheel, { passive: false });
     const stopUpdates = startUpdateChecks();
+    // Asked for from the strip, which has no room to show them itself.
+    const unlisten = onAppEvent('open-settings', () => (ui.settingsOpen = true));
     void document.fonts.ready.then(measurePlaces);
 
     // Browser preview only: ?scrub=2026-12-14T01:00:00Z shows a scrubbed state.
@@ -409,6 +411,7 @@
     return () => {
       rowsEl.removeEventListener('wheel', wheel);
       stopUpdates();
+      void unlisten.then((f) => f());
       endReorder?.();
     };
   });
@@ -455,6 +458,7 @@
     class="board"
     class:h24={!settings.hour12}
     class:no-wx={!settings.weather}
+    class:both-temps={settings.weather && showsBothUnits(settings.tempUnit)}
     style:--place-w={placeW ? `${placeW}rem` : null}
     oncontextmenu={onContextMenu}
   >
@@ -675,6 +679,9 @@
   }
   .board.no-wx {
     --wx-w: 0rem;
+  }
+  .board.both-temps {
+    --wx-w: 6.5rem;
   }
   .rows {
     position: relative;

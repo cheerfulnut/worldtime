@@ -174,14 +174,19 @@
       </div>
     {/if}
 
-    <div class="wx" class:scrub={!live} class:spanning={spanText} title={weather ? `${weather.label}\n${ATTRIBUTION}` : undefined}>
+    <div class="wx" class:scrub={!live} class:spanning={spanText} class:both={weather?.alt} title={weather ? `${weather.label}\n${ATTRIBUTION}` : undefined}>
       {#if weather}
         <div class="wx-main" role="img" aria-label={weather.label}>
           <WeatherIcon icon={weather.icon} {phase} size={spanText ? 16 : 18} strokeWidth={2} />
           <span class="wx-temp">{weather.temp}</span>
         </div>
-        {#if weather.pop != null}
-          <div class="wx-pop"><Droplet size={10} strokeWidth={2.4} />{weather.pop}%</div>
+        {#if weather.alt || weather.pop != null}
+          <div class="wx-more">
+            {#if weather.alt}<span class="wx-alt">{weather.alt}</span>{/if}
+            {#if weather.pop != null}
+              <span class="wx-pop"><Droplet size={10} strokeWidth={2.4} />{weather.pop}%</span>
+            {/if}
+          </div>
         {/if}
       {/if}
     </div>
@@ -443,11 +448,31 @@
     font-size: 0.84rem;
     color: var(--text);
   }
+  /* Under it: the temperature in the other unit, when both are shown, and the chance of rain. */
+  .wx-more {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin-top: 0.1rem;
+    white-space: nowrap;
+  }
+  .wx-alt {
+    font-size: 0.8rem;
+    line-height: 1.1;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .wx.spanning .wx-alt {
+    font-size: 0.74rem;
+  }
+  /* Two ranges, perhaps below zero, need more: some of what the hours-from-home column gave up. */
+  .wx.both.spanning {
+    width: calc(var(--wx-w) + 0.9rem);
+  }
   .wx-pop {
     display: flex;
     align-items: center;
     gap: 0.12rem;
-    margin-top: 0.1rem;
     font-size: 0.7rem;
     font-weight: 600;
     color: var(--prev);

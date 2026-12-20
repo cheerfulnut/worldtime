@@ -24,6 +24,8 @@
     holiday?: string | null;
     /** Clocks changing there within the week. */
     clockChange?: ClockNotice | null;
+    /** A large tile that fills the space it is given; its lettering follows the font size around it. */
+    big?: boolean;
   }
   let {
     name,
@@ -37,11 +39,17 @@
     range = null,
     holiday = null,
     clockChange = null,
+    big = false,
   }: Props = $props();
 
   const ICONS = { night: Moon, dawn: Sunrise, morning: Sun, midday: Sun, afternoon: Sun, evening: Sunset };
   const Icon = $derived(ICONS[sky.phase]);
   const phase = $derived(PHASE_LABEL[sky.phase]);
+  /** A large tile has one line for the weather and notices: with several, they are kept brief... */
+  const noticeCount = $derived([dayTag, clockChange, holiday].filter(Boolean).length);
+  const crowded = $derived(big && noticeCount > 1);
+  /** ...and with all of them, the holiday's icon goes beside the name instead. */
+  const holidayByName = $derived(!big || noticeCount > 2);
   // A soft sheen over the slice of sky, so the tile reads as a little glass pane.
   const background = $derived(`linear-gradient(180deg, rgba(255,255,255,0.13), rgba(255,255,255,0) 55%), ${sky.bg}`);
   const tooltip = $derived(
@@ -57,8 +65,53 @@
   );
 </script>
 
+{#snippet conditions(size: number | string, sunSize: number | string)}
+  {#if weather}
+    <span class="icon wx" class:both={weather.alt} role="img" aria-label={weather.label}>
+      <WeatherIcon icon={weather.icon} phase={sky.phase} {size} />
+      <span class="temps"
+        ><b class="temp">{weather.temp}</b>{#if weather.alt}<b class="temp">{weather.alt}</b>{/if}</span
+      >
+    </span>
+  {:else}
+    <span class="icon" role="img" aria-label={phase}><Icon size={sunSize} strokeWidth={2.1} /></span>
+  {/if}
+{/snippet}
+
+{#snippet heading()}
+  <span class="name">
+    <span class="label"
+      >{#if isHome}<House size={big ? '0.95em' : 10} strokeWidth={2.8} />{/if}<span class="who">{name}</span></span
+    >
+    {#if holidayByName}{@render holidayChip()}{/if}
+  </span>
+{/snippet}
+
+{#snippet holidayChip()}
+  {#if holiday}
+    <em class="chip holiday" aria-label="Holiday"
+      >{#if !crowded || holidayByName}<CalendarHeart
+          size={big ? '1.1em' : 10}
+          strokeWidth={2.4}
+          aria-hidden="true"
+        />{/if}{crowded && holidayByName ? '' : 'Holiday'}</em
+    >
+  {/if}
+{/snippet}
+
+{#snippet notices()}
+  {#if dayTag}<em class="day" class:prev={dayPrev}>{dayTag}</em>{/if}
+  {#if clockChange}
+    {@const Clock = clockChange.forward ? ClockArrowUp : ClockArrowDown}
+    <em class="chip clock"
+      >{#if !crowded}<Clock size={big ? '1.1em' : 10.5} strokeWidth={2.4} aria-hidden="true" />{/if}{clockChange.short}</em
+    >
+  {/if}
+{/snippet}
+
 <div
   class="tile"
+  class:big
   class:home={isHome}
   class:halo={sky.halo}
   class:light-ink={sky.inkLight}
@@ -66,33 +119,23 @@
   style:color={sky.ink}
   title={tooltip}
 >
-  {#if weather}
-    <span class="icon wx" role="img" aria-label={weather.label}>
-      <WeatherIcon icon={weather.icon} phase={sky.phase} size={15} />
-      <b class="temp">{weather.temp}</b>
+  {#if big}
+    {@render heading()}
+    <span class="time">{time.main}{#if time.period}<small>{time.period}</small>{/if}</span>
+    <span class="foot">
+      {@render conditions('1.35em', '1.35em')}
+      <span class="notices" class:crowded>{#if !holidayByName}{@render holidayChip()}{/if}{@render notices()}</span>
     </span>
   {:else}
-    <span class="icon" role="img" aria-label={phase}><Icon size={17} strokeWidth={2.1} /></span>
+    {@render conditions(15, 17)}
+    <span class="txt">
+      {@render heading()}
+      <span class="time">
+        {time.main}{#if time.period}<small>{time.period}</small>{/if}
+        {@render notices()}
+      </span>
+    </span>
   {/if}
-  <span class="txt">
-    <span class="name">
-      <span class="label">{#if isHome}<House size={10} strokeWidth={2.8} />{/if}{name}</span>
-      {#if holiday}<em class="chip holiday"><CalendarHeart size={10} strokeWidth={2.4} aria-hidden="true" />Holiday</em>{/if}
-    </span>
-    <span class="time">
-      {time.main}{#if time.period}<small>{time.period}</small>{/if}
-      {#if dayTag}<em class="day" class:prev={dayPrev}>{dayTag}</em>{/if}
-      {#if clockChange}
-        <em class="chip clock">
-          {#if clockChange.forward}<ClockArrowUp size={10.5} strokeWidth={2.4} aria-hidden="true" />{:else}<ClockArrowDown
-              size={10.5}
-              strokeWidth={2.4}
-              aria-hidden="true"
-            />{/if}{clockChange.short}
-        </em>
-      {/if}
-    </span>
-  </span>
 </div>
 
 <style>
@@ -152,6 +195,17 @@
     line-height: 1;
     font-variant-numeric: tabular-nums;
   }
+  .temps {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  /* Both units: two short lines, which still fit beneath the icon. */
+  .icon.wx.both .temp {
+    font-size: 0.62rem;
+    line-height: 1.04;
+    letter-spacing: -0.01em;
+  }
   .txt {
     display: flex;
     flex-direction: column;
@@ -206,10 +260,10 @@
     margin-left: 0.3rem;
     padding: 0.06rem 0.26rem;
   }
-  .time em.day {
+  em.day {
     color: var(--next);
   }
-  .time em.day.prev {
+  em.day.prev {
     color: var(--prev);
   }
   .chip {
@@ -217,13 +271,94 @@
     align-items: center;
     gap: 0.16rem;
   }
+  .chip.clock {
+    color: var(--accent);
+  }
   .time .chip.clock {
     padding: 0.06rem 0.28rem 0.06rem 0.22rem;
-    color: var(--accent);
   }
   .chip.holiday {
     font-size: 0.58rem;
     padding: 0.05rem 0.28rem 0.05rem 0.22rem;
     color: var(--holiday);
+  }
+
+  /* Large tile: the place, its clock, then the weather and any notices. Everything is sized from the
+     clock's lettering (the font size set by the strip). If these change, so do BIG_WIDTH and
+     BIG_HEIGHT in Strip.svelte, the room they take up. */
+  .tile.big {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 0.07em;
+    min-width: 0;
+    height: auto;
+    padding: 0.1em 0.24em;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .tile.big.home {
+    outline-width: 3px;
+  }
+  .big .name {
+    font-size: 0.27em;
+    line-height: 1.2;
+    gap: 0.4em;
+  }
+  .big .label {
+    gap: 0.3em;
+    min-width: 0;
+  }
+  .big .who {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .big .time {
+    font-size: 1em;
+    line-height: 1;
+    letter-spacing: -0.025em;
+  }
+  .big .time small {
+    font-size: 0.38em;
+    letter-spacing: 0;
+    margin-left: 0.15em;
+  }
+  .big .foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4em;
+    /* Set by the strip for all tiles alike, so those without weather still line up. */
+    height: var(--foot, 1.35em);
+    font-size: 0.27em;
+  }
+  .big .icon.wx {
+    flex-direction: row;
+    gap: 0.3em;
+  }
+  .big .icon.wx .temp {
+    font-size: 1em;
+  }
+  .big .icon.wx.both .temp {
+    font-size: 0.8em;
+    line-height: 1.1;
+  }
+  .big .notices {
+    display: flex;
+    gap: 0.3em;
+  }
+  .big em,
+  .big .chip.holiday {
+    flex: none;
+    font-size: 0.82em;
+    padding: 0.06em 0.4em;
+    border-radius: 0.3em;
+  }
+  .big .crowded em {
+    font-size: 0.74em;
+  }
+  .big .chip {
+    gap: 0.22em;
   }
 </style>

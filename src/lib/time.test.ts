@@ -4,7 +4,6 @@ import {
   addDays,
   clockChangeNear,
   clockChanges,
-  dayName,
   formatDuration,
   formatOffset,
   formatSpan,
@@ -264,16 +263,5 @@ describe('clock changes', () => {
     expect(clockChangeNear('Australia/Sydney', Date.UTC(2027, 3, 4, 0))?.at).toBe(sydney);
     expect(clockChangeNear('Australia/Sydney', Date.UTC(2027, 3, 5, 0))).toBeNull();
     expect(clockChangeNear('Pacific/Honolulu', Date.UTC(2027, 2, 12))).toBeNull();
-  });
-});
-
-describe('day names', () => {
-  const mon: YMD = { y: 2027, m: 3, d: 29 };
-  it('says today, tomorrow or yesterday, else the weekday', () => {
-    expect(dayName(mon, mon)).toBe('Today');
-    expect(dayName(addDays(mon, 1), mon)).toBe('Tomorrow');
-    expect(dayName(addDays(mon, -1), mon)).toBe('Yesterday');
-    expect(dayName(addDays(mon, 2), mon)).toBe('Wednesday');
-    expect(dayName({ y: 2028, m: 1, d: 1 }, { y: 2027, m: 12, d: 31 })).toBe('Tomorrow');
   });
 });

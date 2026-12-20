@@ -5,6 +5,7 @@ import {
   conditionsOver,
   coordKey,
   defaultTempUnit,
+  isTempUnit,
   demoForecast,
   describeCode,
   formatTemp,
@@ -41,6 +42,42 @@ function sample(extra: Record<string, unknown> = {}) {
 function parsed(at = T0): Forecast {
   return parseForecasts(sample(), 1, at)[0]!;
 }
+
+describe('both units at once', () => {
+  it('says which is which', () => {
+    const c = { temp: 22.2, code: 61, pop: 40, feels: 25, forecast: false };
+    expect(showConditions(c, 'fc')).toMatchObject({
+      temp: '72°F',
+      alt: '22°C',
+      label: 'Light rain, 72°F (22°C), feels like 77°F (25°C) · 40% chance of rain or snow',
+    });
+    expect(showConditions(c, 'c')).toMatchObject({ temp: '22°', alt: null });
+  });
+
+  it('puts the chosen one first', () => {
+    const c = { temp: 22.2, code: 61, pop: null, feels: 25, forecast: false };
+    expect(showConditions(c, 'cf')).toMatchObject({
+      temp: '22°C',
+      alt: '72°F',
+      label: 'Light rain, 22°C (72°F), feels like 25°C (77°F)',
+    });
+    expect(showSpan({ code: 2, lo: 17.8, hi: 21.7, pop: null }, 'cf')).toMatchObject({ temp: '18–22°C', alt: '64–71°F' });
+    expect(rangeText({ lo: 17.8, hi: 25 }, 'cf')).toBe('Today: high 25°C (77°F), low 18°C (64°F)');
+  });
+
+  it('gives a range in each, even when one rounds to a single degree', () => {
+    expect(showSpan({ code: 2, lo: -5, hi: -1, pop: null }, 'fc')).toMatchObject({
+      temp: '23–30°F',
+      alt: '−5–−1°C',
+      label: 'Partly cloudy, 23° to 30°F (−5° to −1°C)',
+    });
+    expect(showSpan({ code: 2, lo: 19.7, hi: 20.3, pop: null }, 'fc')).toMatchObject({ temp: '67–69°F', alt: '20°C' });
+  });
+
+  it('is a choice that can be saved', () => {
+    expect(['f', 'c', 'fc', 'cf', 'ff', null].map(isTempUnit)).toEqual([true, true, true, true, false, false]);
+  });
+});
 
 describe('units', () => {
   it('picks Fahrenheit for US locales and Celsius elsewhere', () => {
@@ -294,7 +331,8 @@ describe('the high and low for a day', () => {
     const r = rangeOver(day(48), T0, T0 + 24 * HOUR, T0);
     expect(r?.hi).toBeCloseTo(15, 1);
     expect(r?.lo).toBeCloseTo(5, 1);
-    expect(rangeText({ lo: 17.8, hi: 25 }, 'f', 'Today')).toBe('Today: high 77°, low 64°');
+    expect(rangeText({ lo: 17.8, hi: 25 }, 'f')).toBe('Today: high 77°, low 64°');
+    expect(rangeText({ lo: 17.8, hi: 25 }, 'fc')).toBe('Today: high 77°F (25°C), low 64°F (18°C)');
   });
 
   it('gives no range for a day the forecast only partly covers', () => {

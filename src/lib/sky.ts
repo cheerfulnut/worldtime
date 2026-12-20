@@ -35,6 +35,12 @@ export type PaletteId =
   | 'ocean'
   | 'lavender'
   | 'vivid'
+  | 'garden'
+  | 'blossom'
+  | 'porcelain'
+  | 'coffee'
+  | 'maple'
+  | 'sherbet'
   | 'soft'
   | 'contrast'
   | 'colorblind'
@@ -43,7 +49,7 @@ export type PaletteId =
 interface Palette {
   label: string;
   hint: string;
-  group: 'theme' | 'access';
+  group: 'theme' | 'gentle' | 'access';
   /** Dark lettering used on pale colours. */
   ink: LCH;
   light: Variant;
@@ -58,6 +64,18 @@ const d = (d: number, c: LCH): DayStop => ({ d, c });
 /** The dark-theme take on a palette: days dimmed so they don't glare, nights a shade deeper. */
 function forDark(v: Variant): Variant {
   const f = ([l, c, h]: LCH): LCH => [0.9 * l - 0.065, c * 0.85, h];
+  return {
+    stops: v.stops.map((x) => ({ e: x.e, rise: f(x.rise), set: f(x.set) })),
+    day: v.day?.map((x) => ({ d: x.d, c: f(x.c) })),
+  };
+}
+
+/**
+ * A gentle take on a palette for the light theme: nights as pale as Soft's and calmer colours, so
+ * night and day sit close together. White stays white, and the darker a colour is the more it lifts.
+ */
+function gentle(v: Variant): Variant {
+  const f = ([l, c, h]: LCH): LCH => [0.98 - 0.4 * (0.98 - l), c * 0.8, h];
   return {
     stops: v.stops.map((x) => ({ e: x.e, rise: f(x.rise), set: f(x.set) })),
     day: v.day?.map((x) => ({ d: x.d, c: f(x.c) })),
@@ -165,6 +183,120 @@ const vivid: Variant = {
   ],
 };
 
+const garden: Variant = {
+  stops: [
+    s(-18, [0.5, 0.052, 158]),
+    s(-12, [0.525, 0.056, 156]),
+    s(-6, [0.59, 0.058, 150], [0.58, 0.06, 145]),
+    s(-2, [0.7, 0.055, 120], [0.68, 0.065, 105]),
+    s(1, [0.81, 0.075, 85], [0.78, 0.09, 75]),
+    s(5, [0.88, 0.08, 95], [0.85, 0.09, 88]),
+    s(10, [0.92, 0.07, 110], [0.9, 0.08, 108]),
+  ],
+  day: [
+    d(-1, [0.88, 0.08, 95]),
+    d(-0.5, [0.94, 0.06, 118]),
+    d(0, [0.96, 0.04, 138]),
+    d(0.5, [0.925, 0.07, 125]),
+    d(1, [0.85, 0.09, 88]),
+  ],
+};
+
+const blossom: Variant = {
+  stops: [
+    s(-18, [0.52, 0.068, 358]),
+    s(-12, [0.545, 0.072, 0]),
+    s(-6, [0.61, 0.08, 2], [0.6, 0.085, 5]),
+    s(-2, [0.72, 0.085, 5], [0.7, 0.095, 8]),
+    s(1, [0.82, 0.075, 10], [0.8, 0.085, 12]),
+    s(5, [0.89, 0.05, 12], [0.87, 0.06, 14]),
+    s(10, [0.93, 0.035, 10], [0.92, 0.04, 12]),
+  ],
+  day: [
+    d(-1, [0.89, 0.05, 12]),
+    d(-0.5, [0.93, 0.042, 6]),
+    d(0, [0.965, 0.02, 15]),
+    d(0.5, [0.92, 0.052, 2]),
+    d(1, [0.87, 0.06, 14]),
+  ],
+};
+
+const porcelain: Variant = {
+  stops: [
+    s(-18, [0.49, 0.09, 260]),
+    s(-12, [0.515, 0.093, 258]),
+    s(-6, [0.585, 0.094, 255]),
+    s(-2, [0.69, 0.085, 250]),
+    s(1, [0.8, 0.06, 246]),
+    s(5, [0.87, 0.042, 243]),
+    s(10, [0.915, 0.03, 240]),
+  ],
+  day: [
+    d(-1, [0.87, 0.042, 243]),
+    d(-0.5, [0.945, 0.02, 238]),
+    d(0, [0.98, 0.006, 230]),
+    d(0.5, [0.945, 0.024, 250]),
+    d(1, [0.86, 0.045, 250]),
+  ],
+};
+
+const coffee: Variant = {
+  stops: [
+    s(-18, [0.475, 0.036, 52]),
+    s(-12, [0.5, 0.04, 53]),
+    s(-6, [0.57, 0.048, 55], [0.56, 0.053, 50]),
+    s(-2, [0.67, 0.06, 58], [0.65, 0.07, 50]),
+    s(1, [0.78, 0.065, 65], [0.75, 0.075, 58]),
+    s(5, [0.86, 0.055, 74], [0.84, 0.06, 68]),
+    s(10, [0.91, 0.04, 80], [0.895, 0.045, 76]),
+  ],
+  day: [
+    d(-1, [0.86, 0.055, 74]),
+    d(-0.5, [0.935, 0.03, 84]),
+    d(0, [0.97, 0.015, 90]),
+    d(0.5, [0.93, 0.036, 78]),
+    d(1, [0.84, 0.06, 68]),
+  ],
+};
+
+const maple: Variant = {
+  stops: [
+    s(-18, [0.48, 0.032, 245]),
+    s(-12, [0.505, 0.032, 248]),
+    s(-6, [0.575, 0.04, 20], [0.56, 0.065, 30]),
+    s(-2, [0.67, 0.1, 45], [0.62, 0.14, 32]),
+    s(1, [0.77, 0.12, 55], [0.71, 0.15, 42]),
+    s(5, [0.84, 0.115, 72], [0.79, 0.135, 58]),
+    s(10, [0.89, 0.1, 84], [0.85, 0.115, 72]),
+  ],
+  day: [
+    d(-1, [0.84, 0.115, 72]),
+    d(-0.5, [0.92, 0.08, 90]),
+    d(0, [0.95, 0.065, 98]),
+    d(0.5, [0.9, 0.1, 82]),
+    d(1, [0.79, 0.135, 58]),
+  ],
+};
+
+const sherbet: Variant = {
+  stops: [
+    s(-18, [0.53, 0.088, 277]),
+    s(-12, [0.555, 0.093, 282]),
+    s(-6, [0.62, 0.1, 320], [0.6, 0.11, 340]),
+    s(-2, [0.75, 0.11, 0], [0.72, 0.13, 5]),
+    s(1, [0.84, 0.1, 35], [0.81, 0.115, 28]),
+    s(5, [0.9, 0.09, 65], [0.87, 0.1, 50]),
+    s(10, [0.93, 0.08, 110], [0.91, 0.09, 75]),
+  ],
+  day: [
+    d(-1, [0.9, 0.09, 65]),
+    d(-0.6, [0.93, 0.075, 155]),
+    d(0, [0.96, 0.085, 102]),
+    d(0.5, [0.92, 0.075, 55]),
+    d(1, [0.87, 0.1, 50]),
+  ],
+};
+
 const PALETTES: Record<PaletteId, Palette> = {
   sky: {
     label: 'Sky',
@@ -247,6 +379,54 @@ const PALETTES: Record<PaletteId, Palette> = {
     ink: INK,
     light: vivid,
     dark: forDark(vivid),
+  },
+  garden: {
+    label: 'Garden',
+    hint: 'Fresh greens, pale sage nights',
+    group: 'gentle',
+    ink: [0.27, 0.03, 160],
+    light: gentle(garden),
+    dark: forDark(garden),
+  },
+  blossom: {
+    label: 'Blossom',
+    hint: 'Cherry-blossom pinks, rose nights',
+    group: 'gentle',
+    ink: [0.27, 0.035, 0],
+    light: gentle(blossom),
+    dark: forDark(blossom),
+  },
+  porcelain: {
+    label: 'Porcelain',
+    hint: 'Only blue and white',
+    group: 'gentle',
+    ink: INK,
+    light: gentle(porcelain),
+    dark: forDark(porcelain),
+  },
+  coffee: {
+    label: 'Coffee',
+    hint: 'Cream days, latte nights',
+    group: 'gentle',
+    ink: [0.27, 0.03, 50],
+    light: gentle(coffee),
+    dark: forDark(coffee),
+  },
+  maple: {
+    label: 'Maple',
+    hint: 'Golden days, apricot dusk, misty nights',
+    group: 'gentle',
+    ink: [0.27, 0.03, 60],
+    light: gentle(maple),
+    dark: forDark(maple),
+  },
+  sherbet: {
+    label: 'Sherbet',
+    hint: 'Mint, lemon, peach and raspberry',
+    group: 'gentle',
+    ink: INK,
+    light: gentle(sherbet),
+    dark: forDark(sherbet),
   },
   soft: {
     label: 'Soft',

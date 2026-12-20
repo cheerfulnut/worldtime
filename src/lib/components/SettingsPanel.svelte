@@ -5,8 +5,9 @@
   import Segmented from './Segmented.svelte';
   import Toggle from './Toggle.svelte';
   import { exportJson, importJson, isDark, restoreDefaults, settings, ui } from '../store.svelte';
-  import { appVersion, getAutostart, inTauri, openLink, openPlacesFile, savePlacesFile, setAutostart } from '../platform';
-  import { ATTRIBUTION_URL } from '../weather';
+  import { findScreen, saveScreen, screenPlace, type SavedScreen, type Screen } from '../screens';
+  import { appVersion, connectedScreens, getAutostart, inTauri, openLink, openPlacesFile, savePlacesFile, setAutostart } from '../platform';
+  import { ATTRIBUTION_URL, showsBothUnits } from '../weather';
   import { weatherStatus } from '../weather.svelte';
   import { applyUpdate, lookForUpdate } from '../updates';
   import { PALETTE_IDS, paletteInfo, paletteSwatch } from '../sky';
@@ -18,6 +19,32 @@
   const palettes = $derived(
     PALETTE_IDS.map((id) => ({ ...paletteInfo(id), swatch: paletteSwatch(id, isDark(), (t) => sunAt(t, 38, 0)) })),
   );
+
+  /** The monitors connected now, the main one first. */
+  let screens = $state.raw<Screen[]>([]);
+  /** The one picked for the strip to fill, if it is connected. */
+  const filling = $derived(findScreen(settings.stripFill, screens));
+
+  $effect(() => {
+    const look = async () => {
+      try {
+        const found = await connectedScreens();
+        screens = found.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+      } catch (e) {
+        console.warn("Couldn't list the monitors:", e);
+      }
+    };
+    void look();
+    // A monitor may be plugged in while this is open.
+    const every = setInterval(look, 3000);
+    return () => clearInterval(every);
+  });
+
+  /** A monitor drawn to scale. */
+  function shape({ width, height }: SavedScreen): string {
+    const k = Math.min(38 / width, 24 / height);
+    return `width: ${Math.round(width * k)}px; height: ${Math.round(height * k)}px`;
+  }
 
   let autostart = $state(false);
   /** The switch waits until Windows has said whether WorldTime starts with it. */
@@ -125,7 +152,7 @@
       <div class="field stacked">
         <span id="colors-label">Colors</span>
         <div role="radiogroup" aria-labelledby="colors-label">
-          {#each [['theme', ''], ['access', 'Easier to see']] as [group, heading] (group)}
+          {#each [['theme', ''], ['gentle', 'Softer, with lighter nights'], ['access', 'Easier to see']] as [group, heading] (group)}
             {#if heading}<div class="group-label">{heading}</div>{/if}
             <div class="palettes">
               {#each palettes.filter((p) => p.group === group) as p (p.id)}
@@ -170,8 +197,41 @@
       </div>
     </section>
 
+    {#snippet screenChoice(label: string, size: SavedScreen | null, on: boolean, pick: () => void)}
+      <button class="palette screen" class:on role="radio" aria-checked={on} onclick={pick}>
+        <span class="monitor" class:bar={!size} style={shape(size ?? { name: '', width: 1920, height: 1080 })}></span>
+        <span>
+          <span class="pname">{label}</span>
+          <span class="phint">{size ? `${size.width} × ${size.height}` : 'Floats as a bar'}</span>
+        </span>
+      </button>
+    {/snippet}
+
     <section>
       <h3>Strip</h3>
+      {#if screens.length > 1 || settings.stripFill}
+        <div class="field stacked">
+          <span id="fill-label">Fill a screen with large clocks</span>
+          <div class="palettes" role="radiogroup" aria-labelledby="fill-label">
+            {@render screenChoice('Off', null, !settings.stripFill, () => (settings.stripFill = null))}
+            {#each screens as s (s.name)}
+              {@render screenChoice(screenPlace(s, screens), s, s === filling, () => (settings.stripFill = saveScreen(s)))}
+            {/each}
+            {#if settings.stripFill && screens.length && !filling}
+              {@render screenChoice('Not connected', settings.stripFill, true, () => {})}
+            {/if}
+          </div>
+          <span class="hint">
+            {#if !settings.stripFill}
+              For a small monitor kept just for the clocks.
+            {:else if filling}
+              The clocks cover that screen whenever the strip is showing.
+            {:else if screens.length}
+              That screen isn't connected, so the strip floats as usual. It fills the screen again once it's back.
+            {/if}
+          </span>
+        </div>
+      {/if}
       <Toggle label="Keep the strip above other windows" bind:checked={settings.stripOnTop} />
       <Toggle label="Ctrl + Alt + T switches views" hint="Works from any app" bind:checked={settings.hotkey} />
       {#if settings.hotkey && ui.hotkeyFailed}
@@ -187,16 +247,20 @@
         bind:checked={settings.weather}
       />
       {#if settings.weather}
-        <div class="field">
+        <div class="field stacked">
           <span>Temperature</span>
           <Segmented
             label="Temperature"
+            full
             bind:value={settings.tempUnit}
             options={[
               ['f', '°F'],
               ['c', '°C'],
+              ['fc', '°F + °C'],
+              ['cf', '°C + °F'],
             ]}
           />
+          {#if showsBothUnits(settings.tempUnit)}<span class="hint">The first one goes on top.</span>{/if}
         </div>
         {#if weatherStatus.error}
           <p class="msg error">Couldn't get the latest weather. WorldTime will try again in a few minutes.</p>
@@ -413,6 +477,28 @@
     font-size: 0.68rem;
     line-height: 1.3;
     color: var(--muted);
+  }
+  .screen {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .screen .pname,
+  .screen .phint {
+    display: block;
+  }
+  .monitor {
+    flex: none;
+    border: 1.5px solid var(--muted);
+    border-radius: 3px;
+    background: var(--accent-soft);
+  }
+  /* Off: a floating bar on the screen. */
+  .monitor.bar {
+    background: linear-gradient(var(--muted), var(--muted)) 50% 30% / 60% 3px no-repeat;
+  }
+  .screen.on .monitor {
+    border-color: var(--accent);
   }
   .buttons {
     display: flex;

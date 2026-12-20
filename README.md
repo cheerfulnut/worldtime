@@ -47,11 +47,15 @@ WorldTime keeps itself up to date. When a new version is ready, an **Update** bu
 - **Public holidays.** On a public holiday there, the tile shows **Holiday** next to the name. Hover over it for which one. State holidays count too where the holiday data has them (Mardi Gras in Louisiana, Prince Kūhiō Day in Hawaii).
 - Hover over a tile for more: the day's high and low, what the weather feels like, and the holiday or clock change in words.
 - Drag the strip anywhere, including onto another monitor. It remembers where you left it.
-- Scroll over it to peek up to a week ahead or back. The weather follows, showing the forecast.
+- It always shows the time now. To look ahead or back, open the full view.
 - Double-click it to open the full view again.
-- Right-click it to sort the places or for more options.
+- Right-click it for Settings, to sort the places or for more options.
 
-**Settings** (⚙): light or dark look, colors, larger text, 12- or 24-hour clock, weather on or off and °F or °C, and whether WorldTime opens when Windows starts (on unless you switch it off).
+**A small screen just for the clocks.** If you have a little monitor to spare, the strip can cover all of it with large clocks. Open **Settings** (⚙), find **Fill a screen with large clocks** under **Strip**, and pick the monitor. Or right-click the strip while it's on that monitor and choose **Fill this screen with large clocks**; choose it again to go back to the bar. The clocks are made as large as will fit, whether the screen is wide or tall. If the monitor is unplugged, the strip floats as usual and fills it again once it's back.
+
+![The strip filling a small 1280 × 400 monitor with eight large clocks](docs/strip-fill.png)
+
+**Settings** (⚙): light or dark look, colors, larger text, 12- or 24-hour clock, a screen for the strip to fill, weather on or off, °F, °C or both (whichever you like on top), and whether WorldTime opens when Windows starts (on unless you switch it off).
 
 The colors follow the real sunrise and sunset in each city, and change through the day: morning, midday and afternoon each have their own shade. Pick a color scheme in Settings:
 
@@ -62,6 +66,15 @@ The colors follow the real sunrise and sunset in each city, and change through t
 - **Lavender**: blush pinks and lilac.
 - **Vivid**: a bold color for each part of the day.
 
+If those nights are too dark for you, these are softer, with lighter nights:
+
+- **Garden**: fresh greens and pale sage nights.
+- **Blossom**: cherry-blossom pinks and rose nights.
+- **Porcelain**: only blue and white.
+- **Coffee**: cream days and latte nights.
+- **Maple**: golden days, apricot dusk and misty nights.
+- **Sherbet**: mint, lemon, peach and raspberry.
+
 If colors are hard to tell apart, the **Easier to see** schemes help:
 
 - **Soft**: pale pastels with the least glare.
@@ -69,7 +82,7 @@ If colors are hard to tell apart, the **Easier to see** schemes help:
 - **Color-blind friendly**: blue, orange and yellow only.
 - **Grayscale**: light and dark only.
 
-![All ten color schemes, each as a day of hours and as strip tiles from dawn to night](docs/schemes.png)
+![All sixteen color schemes, each as a day of hours and as strip tiles from dawn to night](docs/schemes.png)
 
 The hour numbers stay readable in every scheme (at least 4.5:1 contrast; 7:1 in High contrast). Strip tiles that shade across sunrise or sunset can dip below that for a few minutes; their lettering then gets a soft outline.
 
@@ -87,12 +100,13 @@ npm run check       # type check
 npm run app:build   # local installer (without update signing)
 ```
 
-`npm run dev` also serves the UI in a normal browser at http://localhost:1420. These URL parameters help with previews: `view=strip`, `theme=dark`, `hour12=1`, `size=large`, `home=UTC`, `now=2026-12-13T03:28:00Z`, `scrub=<ISO time>`, `span=<ISO time>/<ISO time>`, `palette=sky|daylight|sunset|ocean|lavender|vivid|soft|contrast|colorblind|mono`, `order=manual|west|east`, `settings=1`, `weather=demo|off` (made-up weather for any date, or none), `temp=f|c`. `view=gallery` shows every color scheme side by side.
+`npm run dev` also serves the UI in a normal browser at http://localhost:1420. These URL parameters help with previews: `view=strip`, `theme=dark`, `hour12=1`, `size=large`, `home=UTC`, `now=2026-12-13T03:28:00Z`, `scrub=<ISO time>`, `span=<ISO time>/<ISO time>`, `palette=sky|daylight|sunset|ocean|lavender|vivid|garden|blossom|porcelain|coffee|maple|sherbet|soft|contrast|colorblind|mono`, `order=manual|west|east`, `settings=1`, `weather=demo|off` (made-up weather for any date, or none), `temp=f|c|fc|cf`, `fill=1` (with `view=strip`: large clocks filling the window). `view=gallery` shows every color scheme side by side.
 
 ### How it fits together
 
 - `src/lib/time.ts`: time-zone math on the browser's built-in IANA database (`Intl`), so daylight saving is handled offline.
-- `src/lib/sun.ts`, `src/lib/sky.ts`: the sun's position, the part of the day, and the color for every hour cell and strip tile, in ten palettes. Colors blend by the sun's height near sunrise and sunset and by how far through the day it is in between, all in OKLab. Lettering is chosen by measured WCAG contrast, and `sky.test.ts` checks every palette against real suns from 66°S to 66°N through the year.
+- `src/lib/sun.ts`, `src/lib/sky.ts`: the sun's position, the part of the day, and the color for every hour cell and strip tile, in sixteen palettes. Colors blend by the sun's height near sunrise and sunset and by how far through the day it is in between, all in OKLab. Lettering is chosen by measured WCAG contrast, and `sky.test.ts` checks every palette against real suns from 66°S to 66°N through the year.
+- `src/lib/screens.ts`: recognizing the monitor picked for the strip to fill, and the grid that gives its clocks the largest lettering. `Strip.svelte` sizes the window in physical pixels from the page's own pixel ratio, because that includes the text size set in Windows' accessibility settings and the window's scale factor doesn't.
 - `src/lib/catalog.ts`: offline place search over ~12,500 cities and common zone abbreviations.
 - `src/lib/weather.ts`, `src/lib/weather.svelte.ts`: weather from [Open-Meteo](https://open-meteo.com/). One request covers every place (current conditions plus hourly from two days back to a week ahead). The result is kept in `localStorage`, shared by both windows, and refreshed about every 30 minutes, well inside the free tier's limit of 10,000 calls a day. Open-Meteo's free API is for non-commercial use only.
 - `src/lib/notices.ts`: the strip's notices. Clock changes are found offline from the same `Intl` time-zone data (`clockChanges` in `time.ts`).

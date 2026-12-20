@@ -4,8 +4,9 @@
 import { DEFAULT_PLACES, isPlaceOrder, makePlace, orderPlaces, sanitizePlaces, type Place, type PlaceOrder, type PlaceSeed } from './places';
 import { MINUTE, offsetMinutes, zoneCityName } from './time';
 import { devParams, emitAppEvent, inTauri, onAppEvent, windowLabel } from './platform';
+import { sanitizeSavedScreen, type SavedScreen } from './screens';
 import { isPaletteId, type PaletteId } from './sky';
-import { defaultTempUnit, type TempUnit } from './weather';
+import { defaultTempUnit, isTempUnit, type TempUnit } from './weather';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type TextSize = 'normal' | 'large';
@@ -20,6 +21,8 @@ export interface Settings {
   palette: PaletteId;
   textSize: TextSize;
   stripOnTop: boolean;
+  /** A monitor for the strip to fill with large clocks, whenever it is connected. Null: it floats. */
+  stripFill: SavedScreen | null;
   hotkey: boolean;
   /** Show the weather (from Open-Meteo) in the strip and beside each place. */
   weather: boolean;
@@ -71,6 +74,7 @@ export function defaultSettings(): Settings {
     palette: 'sky',
     textSize: 'normal',
     stripOnTop: true,
+    stripFill: null,
     hotkey: true,
     weather: true,
     tempUnit: defaultTempUnit(navigator.language || 'en-US'),
@@ -89,9 +93,10 @@ export function sanitizeSettings(raw: unknown): Settings {
     if (isPaletteId(o.palette)) s.palette = o.palette;
     if (o.textSize === 'normal' || o.textSize === 'large') s.textSize = o.textSize;
     if (typeof o.stripOnTop === 'boolean') s.stripOnTop = o.stripOnTop;
+    s.stripFill = sanitizeSavedScreen(o.stripFill);
     if (typeof o.hotkey === 'boolean') s.hotkey = o.hotkey;
     if (typeof o.weather === 'boolean') s.weather = o.weather;
-    if (o.tempUnit === 'f' || o.tempUnit === 'c') s.tempUnit = o.tempUnit;
+    if (isTempUnit(o.tempUnit)) s.tempUnit = o.tempUnit;
   }
   if (!s.places.some((p) => p.id === s.homeId)) s.homeId = s.places[0]?.id ?? '';
   return s;
@@ -117,7 +122,7 @@ function load(saved = stored()): Settings {
     const order = devParams.get('order');
     if (isPlaceOrder(order)) s.order = order;
     const temp = devParams.get('temp');
-    if (temp === 'f' || temp === 'c') s.tempUnit = temp;
+    if (isTempUnit(temp)) s.tempUnit = temp;
     const weather = devParams.get('weather');
     if (weather) s.weather = weather !== 'off';
     const palette = devParams.get('palette');
